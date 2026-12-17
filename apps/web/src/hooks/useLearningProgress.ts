@@ -1,5 +1,7 @@
 import React from 'react';
 import type { LessonCheckpoint } from '@qvanta/types';
+import { useAuthStore } from '@/store/auth';
+import { appendLearnerLog, type LearnerLogInput } from '@/lib/learner-logs';
 import {
   createLearningProgressAdapter,
   createLearningProgressRecord,
@@ -33,18 +35,28 @@ export interface LearningProgressState {
 const clampStep = (step: number): number => Math.max(0, Math.floor(step));
 
 export const useLearningProgress = (): LearningProgressState => {
-  const adapter = React.useMemo(() => createLearningProgressAdapter(), []);
+  // Progress is stored per account, so switching accounts on one device swaps
+  // the whole learning history instead of mixing learners together.
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+  const adapter = React.useMemo(() => createLearningProgressAdapter(userId), [userId]);
   const [records, setRecords] = React.useState<Record<string, LearningProgressRecord>>(
-    readLearningProgressRecords,
+    () => readLearningProgressRecords(userId),
   );
   const [loading, setLoading] = React.useState(true);
   const [syncing, setSyncing] = React.useState(false);
   const [source, setSource] = React.useState<LearningProgressSource>('local');
 
+  const logEvent = React.useCallback(
+    (input: LearnerLogInput) => {
+      if (userId) appendLearnerLog(userId, input);
+    },
+    [userId],
+  );
+
   const commitRecords = React.useCallback((nextRecords: Record<string, LearningProgressRecord>) => {
     setRecords(nextRecords);
-    writeLearningProgressRecords(nextRecords);
-  }, []);
+    writeLearningProgressRecords(nextRecords, userId);
+  }, [userId]);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -89,23 +101,30 @@ export const useLearningProgress = (): LearningProgressState => {
   const updateProgress = React.useCallback(
     (moduleId: string, status: LearningProgressStatus) => {
       const current = getRecord(moduleId);
+      if (current.status === 'not_started' && status !== 'not_started') {
+        logEvent({ type: 'module_started', moduleId });
+      }
       return persistRecord(mergeLearningProgressRecord(current, {
         status,
         currentStep: status === 'completed' ? current.currentStep : current.currentStep,
       }));
     },
-    [getRecord, persistRecord],
+    [getRecord, persistRecord, logEvent],
   );
 
   const saveStep = React.useCallback(
     (moduleId: string, currentStep: number) => {
       const current = getRecord(moduleId);
+      const nextStep = clampStep(currentStep);
+      if (nextStep > current.currentStep) {
+        logEvent({ type: 'step_saved', moduleId, detail: `Step ${nextStep + 1}` });
+      }
       return persistRecord(mergeLearningProgressRecord(current, {
-        currentStep: clampStep(currentStep),
+        currentStep: nextStep,
         status: current.status === 'completed' ? 'completed' : 'in_progress',
       }));
     },
-    [getRecord, persistRecord],
+    [getRecord, persistRecord, logEvent],
   );
 
   const submitCheckpoint = React.useCallback(
@@ -114,6 +133,13 @@ export const useLearningProgress = (): LearningProgressState => {
       const stepCheckpoint = current.checkpoints[submission.stepId] ?? current.checkpoint;
       const wasAlreadyCorrect = stepCheckpoint.correct === true;
       const nextCorrect = submission.correct ?? null;
+      const xpAwarded = nextCorrect === true && !wasAlreadyCorrect ? 25 : 0;
+      logEvent({
+        type: 'checkpoint_answered',
+        moduleId: submission.moduleId,
+        correct: nextCorrect ?? undefined,
+        xp: xpAwarded,
+      });
       const nextMastery = nextCorrect === true
         ? Math.max(current.mastery, Math.round(((submission.currentStep + 1) / Math.max(1, submission.totalSteps)) * 100))
         : current.mastery;
@@ -121,7 +147,7 @@ export const useLearningProgress = (): LearningProgressState => {
         status: current.status === 'completed' ? 'completed' : 'in_progress',
         currentStep: clampStep(submission.currentStep),
         mastery: nextMastery,
-        xp: current.xp + (nextCorrect === true && !wasAlreadyCorrect ? 25 : 0),
+        xp: current.xp + xpAwarded,
         checkpoint: {
           answered: true,
           correct: nextCorrect,
@@ -155,20 +181,22 @@ export const useLearningProgress = (): LearningProgressState => {
         return {
           ...result,
           record: persistedRecord,
-          xpAwarded: result.xpAwarded
-            ?? (nextCorrect === true && !wasAlreadyCorrect ? 25 : 0),
+          xpAwarded: result.xpAwarded ?? xpAwarded,
         };
       } finally {
         setSyncing(false);
       }
     },
-    [adapter, commitRecords, getRecord, records],
+    [adapter, commitRecords, getRecord, logEvent, records],
   );
 
   const completeModule = React.useCallback(
     (moduleId: string, lastStep: number) => {
       const current = getRecord(moduleId);
       const completionBonus = current.status === 'completed' ? 0 : 50;
+      if (current.status !== 'completed') {
+        logEvent({ type: 'module_completed', moduleId, xp: completionBonus });
+      }
       return persistRecord(mergeLearningProgressRecord(current, {
         status: 'completed',
         currentStep: clampStep(lastStep),
@@ -176,7 +204,7 @@ export const useLearningProgress = (): LearningProgressState => {
         xp: current.xp + completionBonus,
       }));
     },
-    [getRecord, persistRecord],
+    [getRecord, persistRecord, logEvent],
   );
 
   const progress = React.useMemo(() => progressRecordsToStatusMap(records), [records]);

@@ -17,6 +17,7 @@ const CurriculumPage = lazy(() => import('@/pages/Curriculum'));
 const CircuitBuilderPage = lazy(() => import('@/pages/CircuitBuilderPage'));
 const TutorPage = lazy(() => import('@/pages/Tutor'));
 const PaperLabPage = lazy(() => import('@/pages/PaperLab'));
+const InsightsPage = lazy(() => import('@/pages/Insights'));
 
 const LoadingFallback: React.FC = () => (
   <div className="flex min-h-screen items-center justify-center bg-bg-1 text-ink-dim">
@@ -67,6 +68,7 @@ const AppRoutes: React.FC = () => {
           <Route path="/circuit/:id?" element={<CircuitBuilderPage />} />
           <Route path="/tutor" element={<TutorPage />} />
           <Route path="/papers" element={<PaperLabPage />} />
+          <Route path="/insights" element={<InsightsPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

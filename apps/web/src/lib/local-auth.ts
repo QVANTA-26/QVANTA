@@ -221,6 +221,12 @@ export const getLocalUser = (): User | null => {
   return record?.user ?? null;
 };
 
+/**
+ * Id of the signed-in local account, or `null` when nobody is signed in. Used to
+ * namespace per-learner device storage (progress, activity, logs).
+ */
+export const getActiveUserId = (): string | null => readRawSession()?.userId ?? null;
+
 export const listLocalUsers = (): User[] =>
   Object.values(readDirectory()).map((record) => record.user);
 

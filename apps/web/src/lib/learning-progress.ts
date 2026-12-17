@@ -1,4 +1,5 @@
 import type { LessonCheckpoint } from '@qvanta/types';
+import { getActiveUserId } from './local-auth';
 
 export type LearningProgressStatus = 'not_started' | 'in_progress' | 'completed';
 export type LearningProgressSource = 'local';
@@ -236,6 +237,10 @@ const normalizeStoredRecord = (moduleId: string, value: unknown): LearningProgre
   });
 };
 
+/** Per-account key, so every local learner keeps an independent history. */
+const scopedProgressKey = (userId: string | null): string =>
+  userId ? `${LEARNING_PROGRESS_KEY}.${userId}` : LEARNING_PROGRESS_KEY;
+
 const normalizeStoredPayload = (parsed: unknown): Record<string, LearningProgressRecord> => {
   if (!isRecord(parsed)) return {};
 
@@ -256,15 +261,30 @@ const normalizeStoredPayload = (parsed: unknown): Record<string, LearningProgres
   );
 };
 
-export const readLearningProgressRecords = (): Record<string, LearningProgressRecord> => {
+export const readLearningProgressRecords = (
+  userId: string | null = getActiveUserId(),
+): Record<string, LearningProgressRecord> => {
   if (typeof window === 'undefined') return {};
 
   try {
-    const raw = window.localStorage.getItem(LEARNING_PROGRESS_KEY)
+    const scoped = window.localStorage.getItem(scopedProgressKey(userId));
+    if (scoped) return normalizeStoredPayload(JSON.parse(scoped));
+
+    // A signed-in account takes over the single legacy store once, so progress
+    // recorded before accounts were namespaced is not lost. The legacy key is
+    // then cleared so the next learner on this device starts clean.
+    const globalStore = userId ? window.localStorage.getItem(LEARNING_PROGRESS_KEY) : null;
+    const fallback = globalStore
       ?? window.localStorage.getItem(CURRICULUM_PROGRESS_KEY)
       ?? window.localStorage.getItem(LEGACY_PROGRESS_KEY);
-    if (!raw) return {};
-    return normalizeStoredPayload(JSON.parse(raw));
+    if (!fallback) return {};
+
+    const records = normalizeStoredPayload(JSON.parse(fallback));
+    if (globalStore) {
+      writeLearningProgressRecords(records, userId);
+      window.localStorage.removeItem(LEARNING_PROGRESS_KEY);
+    }
+    return records;
   } catch {
     return {};
   }
@@ -272,11 +292,12 @@ export const readLearningProgressRecords = (): Record<string, LearningProgressRe
 
 export const writeLearningProgressRecords = (
   records: Record<string, LearningProgressRecord>,
+  userId: string | null = getActiveUserId(),
 ): void => {
   if (typeof window === 'undefined') return;
 
   try {
-    window.localStorage.setItem(LEARNING_PROGRESS_KEY, JSON.stringify({
+    window.localStorage.setItem(scopedProgressKey(userId), JSON.stringify({
       version: LEARNING_PROGRESS_VERSION,
       records,
     }));
@@ -295,19 +316,22 @@ export const progressRecordsToStatusMap = (
   {},
 );
 
-export const readCurriculumProgress = (): Record<string, LearningProgressStatus> =>
-  progressRecordsToStatusMap(readLearningProgressRecords());
+export const readCurriculumProgress = (
+  userId: string | null = getActiveUserId(),
+): Record<string, LearningProgressStatus> =>
+  progressRecordsToStatusMap(readLearningProgressRecords(userId));
 
 export const writeCurriculumProgress = (
   progress: Record<string, LearningProgressStatus>,
+  userId: string | null = getActiveUserId(),
 ): void => {
-  const records = readLearningProgressRecords();
+  const records = readLearningProgressRecords(userId);
   Object.entries(progress).forEach(([moduleId, status]) => {
     const canonicalId = LEGACY_MODULE_ID_MAP[moduleId] ?? moduleId;
     const current = records[canonicalId] ?? createLearningProgressRecord(canonicalId);
     records[canonicalId] = mergeLearningProgressRecord(current, { status });
   });
-  writeLearningProgressRecords(records);
+  writeLearningProgressRecords(records, userId);
 };
 
 export interface LearningProgressAdapter {
@@ -322,11 +346,14 @@ export interface LearningProgressAdapter {
 
 /**
  * Progress is device-local: every adapter method reads and writes browser
- * storage directly, so learning history survives reloads without a server.
+ * storage directly, scoped to one account, so learning history survives reloads
+ * without a server and never mixes learners on the same device.
  */
-export const createLearningProgressAdapter = (): LearningProgressAdapter => ({
+export const createLearningProgressAdapter = (
+  userId: string | null = getActiveUserId(),
+): LearningProgressAdapter => ({
   async load() {
-    return { records: readLearningProgressRecords(), source: 'local' as const };
+    return { records: readLearningProgressRecords(userId), source: 'local' as const };
   },
 
   async loadCheckpoint() {
@@ -335,16 +362,16 @@ export const createLearningProgressAdapter = (): LearningProgressAdapter => ({
 
   async save(record) {
     const stamped = { ...record, updatedAt: new Date().toISOString() };
-    const records = readLearningProgressRecords();
+    const records = readLearningProgressRecords(userId);
     records[stamped.moduleId] = stamped;
-    writeLearningProgressRecords(records);
+    writeLearningProgressRecords(records, userId);
     return { record: stamped, source: 'local' as const };
   },
 
   async submitCheckpoint(submission, fallbackRecord) {
-    const records = readLearningProgressRecords();
+    const records = readLearningProgressRecords(userId);
     records[submission.moduleId] = fallbackRecord;
-    writeLearningProgressRecords(records);
+    writeLearningProgressRecords(records, userId);
     return {
       record: fallbackRecord,
       source: 'local' as const,
