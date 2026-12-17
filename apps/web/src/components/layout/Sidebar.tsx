@@ -32,7 +32,6 @@ interface NavItem {
   to: string;
   label: string;
   icon: React.ReactNode;
-  adminOnly?: boolean;
 }
 
 const IconDashboard: React.FC<{ className?: string }> = ({ className }) => (
@@ -156,37 +155,6 @@ const IconPaper: React.FC<{ className?: string }> = ({ className }) => (
   </svg>
 );
 
-const IconBilling: React.FC<{ className?: string }> = ({ className }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <rect x="2" y="5" width="20" height="14" rx="2" />
-    <line x1="2" y1="10" x2="22" y2="10" />
-  </svg>
-);
-
-const IconAdmin: React.FC<{ className?: string }> = ({ className }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-  </svg>
-);
-
 const navItems: NavItem[] = [
   {
     to: '/dashboard',
@@ -222,17 +190,6 @@ const navItems: NavItem[] = [
     to: '/papers',
     label: 'Paper Lab',
     icon: <IconPaper className="h-5 w-5" />
-  },
-  {
-    to: '/billing',
-    label: 'Billing',
-    icon: <IconBilling className="h-5 w-5" />
-  },
-  {
-    to: '/admin',
-    label: 'Admin',
-    icon: <IconAdmin className="h-5 w-5" />,
-    adminOnly: true
   }
 ];
 
@@ -255,13 +212,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   const setSidebarOpen = useUIStore((s) => s.setSidebarOpen);
 
   const collapsed = mobile ? false : collapsedProp ?? storedCollapsed;
-  const isAdmin = user?.role === 'admin' || user?.role === 'org_admin';
-  const planLabel =
-    user?.tier === 'pro'
-      ? 'Pro Plan'
-      : user?.tier === 'institution'
-      ? 'Institution'
-      : 'Free Plan';
+  const planLabel = 'Local account';
   const userLabel = displayNameOf(user);
   const userEmail = user?.email ?? 'User';
 
@@ -270,7 +221,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     onNavigate?.();
   };
 
-  const visibleItems = navItems.filter((item) => !item.adminOnly || isAdmin);
+  const visibleItems = navItems;
 
   return (
     <nav
@@ -369,11 +320,6 @@ const Sidebar: React.FC<SidebarProps> = ({
                   {item.icon}
                 </span>
                 <span className={collapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
-                {item.adminOnly && !collapsed && (
-                  <span className="ml-auto rounded bg-bg-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-400">
-                    Admin
-                  </span>
-                )}
               </NavLink>
             );
           })}

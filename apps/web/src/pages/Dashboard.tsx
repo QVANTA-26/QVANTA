@@ -8,15 +8,13 @@ import {
   Input,
   Badge
 } from '@qvanta/ui';
-import { apiClient } from '@/lib/api-client';
 import { useCurriculumProgress } from '@/hooks/useCurriculumProgress';
 import { useAuthStore } from '@/store/auth';
 import UserAvatar, { displayNameOf } from '@/components/ui/UserAvatar';
 import ImageCropModal from '@/components/ui/ImageCropModal';
 import type { AvatarPresetId } from '@qvanta/ui';
-import type { User, SubscriptionTier } from '@qvanta/types';
+import type { User } from '@qvanta/types';
 
-const DEFAULT_FREE_TIER_CAP = 50;
 const ACTIVITY_KEY = 'qvanta.dashboard.activity';
 const FIRST_SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const TOAST_DURATION_MS = 4500;
@@ -24,23 +22,6 @@ const HEATMAP_WEEKS = 52;
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 // Set this to the real number of modules in your curriculum.
 const TOTAL_MODULES = 20;
-
-const FALLBACK_TIERS: SubscriptionTier[] = [
-  {
-    tier: 'free',
-    name: 'Free Plan',
-    description: 'Perfect to get started. 50 simulations / month.',
-    simsPerMonth: 50,
-    maxShots: 4096
-  },
-  {
-    tier: 'pro',
-    name: 'Pro Plan',
-    description: 'Unlimited simulations, full lesson library, and priority support.',
-    simsPerMonth: 999999,
-    maxShots: 65536
-  }
-];
 
 type ToastState = { kind: 'info' | 'error' | 'success'; msg: string } | null;
 type ActivityMap = Record<string, number>;
@@ -173,14 +154,10 @@ const DashboardPage: React.FC = () => {
     progress: curriculumProgress,
     totalXp,
     averageMastery,
-    source: progressSource,
   } = useCurriculumProgress();
 
   const [user, setLocalUser] = React.useState<User | null>(authUser);
-  const [tiers, setTiers] = React.useState<SubscriptionTier[]>([]);
-  const [loading, setLoading] = React.useState(true);
   const [toast, setToast] = React.useState<ToastState>(null);
-  const [checkoutLoading, setCheckoutLoading] = React.useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = React.useState(false);
   const [savingAvatarPreset, setSavingAvatarPreset] = React.useState(false);
   const [activity, setActivity] = React.useState<ActivityMap>({});
@@ -233,62 +210,11 @@ const DashboardPage: React.FC = () => {
   }, [activityStorageKey]);
 
   React.useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const [me, trs] = await Promise.all([
-          apiClient.get<User>('/users/me'),
-          apiClient
-            .get<SubscriptionTier[]>('/billing/tiers')
-            .catch(() => ({ data: FALLBACK_TIERS })),
-        ]);
-        if (cancelled) return;
-        setLocalUser(me.data);
-        setUser(me.data);
-        setTiers(Array.isArray(trs.data) && trs.data.length > 0 ? trs.data : FALLBACK_TIERS);
-      } catch (err: any) {
-        if (cancelled) return;
-        const cachedUser = useAuthStore.getState().user;
-        const code = err?.response?.data?.error?.code;
-        if (code === 'usage_limit_exceeded') {
-          showToast('error', 'You have reached your monthly simulation limit. Upgrade to Pro for unlimited simulations.');
-        } else if (cachedUser) {
-          setLocalUser(cachedUser);
-          setTiers(FALLBACK_TIERS);
-          showToast('info', 'Running in local demo mode — backend is not reachable. Features still available on-device.');
-        } else {
-          showToast('error', err?.response?.data?.error?.message ?? 'Failed to load dashboard');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => { cancelled = true; };
-  }, [setUser, showToast]);
+    setLocalUser(authUser ?? null);
+  }, [authUser]);
 
   const handleNewCircuit = () => navigate('/circuit/new');
   const handleStartLearning = () => navigate('/learn');
-
-  const handleUpgradePro = async () => {
-    setCheckoutLoading(true);
-    try {
-      const res = await apiClient.post<{ checkoutUrl: string }>('/billing/checkout', { tier: 'pro' });
-      if (res.data?.checkoutUrl) {
-        window.location.href = res.data.checkoutUrl;
-      }
-    } catch (err: any) {
-      showToast('error', err?.response?.data?.error?.message ?? 'Failed to start checkout');
-    } finally {
-      setCheckoutLoading(false);
-    }
-  };
-
-  const isFreeTier = (user?.tier ?? 'free') === 'free';
-  const freeTierCap = tiers.find((t) => t.tier === 'free')?.simsPerMonth ?? DEFAULT_FREE_TIER_CAP;
-  const usageUsed = user?.usageSims ?? 0;
-  const usagePct = Math.min(100, Math.round((usageUsed / Math.max(1, freeTierCap)) * 100));
-  const atCap = isFreeTier && usageUsed >= freeTierCap;
 
   const rawAvatarPreset = Number(user?.avatarPreset ?? 0);
   const currentPreset: AvatarPresetId = (Number.isFinite(rawAvatarPreset)
@@ -327,10 +253,8 @@ const DashboardPage: React.FC = () => {
   const handleAvatarPresetChange = async (presetId: AvatarPresetId) => {
     setSavingAvatarPreset(true);
     try {
-      const res = await apiClient.patch<User>('/users/me', { avatarPreset: Number(presetId) });
-      applyUpdatedUser(res.data);
-    } catch (err: any) {
-      showToast('error', err?.response?.data?.error?.message ?? 'Failed to update avatar');
+      if (!user) return;
+      applyUpdatedUser({ ...user, avatarPreset: Number(presetId) });
     } finally {
       setSavingAvatarPreset(false);
     }
@@ -355,13 +279,11 @@ const DashboardPage: React.FC = () => {
   const handleCropConfirm = async (dataUrl: string) => {
     setSavingPhoto(true);
     try {
-      const res = await apiClient.post<User>('/users/me/avatar', { dataUrl });
-      applyUpdatedUser(res.data);
+      if (!user) return;
+      applyUpdatedUser({ ...user, avatarUrl: dataUrl });
       setCropOpen(false);
       setCropFile(null);
-      showToast('success', 'Profile photo updated everywhere.');
-    } catch (err: any) {
-      showToast('error', err?.response?.data?.error?.message ?? 'Failed to save your photo');
+      showToast('success', 'Profile photo updated on this device.');
     } finally {
       setSavingPhoto(false);
     }
@@ -370,11 +292,9 @@ const DashboardPage: React.FC = () => {
   const handleRemovePhoto = async () => {
     setSavingPhoto(true);
     try {
-      const res = await apiClient.delete<User>('/users/me/avatar');
-      applyUpdatedUser(res.data);
+      if (!user) return;
+      applyUpdatedUser({ ...user, avatarUrl: undefined });
       showToast('success', 'Profile photo removed.');
-    } catch (err: any) {
-      showToast('error', err?.response?.data?.error?.message ?? 'Failed to remove your photo');
     } finally {
       setSavingPhoto(false);
     }
@@ -393,26 +313,16 @@ const DashboardPage: React.FC = () => {
     }
     setSavingName(true);
     try {
-      const res = await apiClient.patch<User>('/users/me', { displayName: trimmed });
-      applyUpdatedUser(res.data);
+      if (!user) return;
+      applyUpdatedUser({ ...user, displayName: trimmed });
       setNameFormOpen(false);
       showToast('success', 'Your name has been saved.');
-    } catch (err: any) {
-      showToast('error', err?.response?.data?.error?.message ?? 'Failed to save your name');
     } finally {
       setSavingName(false);
     }
   };
 
   const showNamePrompt = nameFormOpen || needsName;
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center py-20">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-bg-700 border-t-primary-500" />
-      </div>
-    );
-  }
 
   const statRow = (label: string, value: React.ReactNode, hint?: string) => (
     <div className="flex items-baseline justify-between gap-3 py-2">
@@ -487,7 +397,7 @@ const DashboardPage: React.FC = () => {
                 <div className="min-w-0">
                   <h1 className="truncate text-xl font-semibold text-text-100">{profileName}</h1>
                   <p className="truncate text-sm text-text-400">{user?.email ?? 'Quantum learner'}</p>
-                  <Badge variant="secondary" className="mt-2 capitalize">{user?.tier ?? 'free'} plan</Badge>
+                  <Badge variant="secondary" className="mt-2">Local account</Badge>
                 </div>
               </div>
 
@@ -534,7 +444,7 @@ const DashboardPage: React.FC = () => {
                     <Button variant="ghost" size="sm" onClick={openNameForm}>
                       {needsName ? 'Choose name' : 'Edit name'}
                     </Button>
-                    <span className="text-xs text-text-500">Saved to your account · max 8 MB</span>
+                    <span className="text-xs text-text-500">Saved on this device · max 8 MB</span>
                   </div>
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <p className="text-sm font-medium text-text-200">Choose your avatar</p>
@@ -563,8 +473,7 @@ const DashboardPage: React.FC = () => {
               <div className="divide-y divide-bg-800">
                 {statRow('Modules started', startedModules.toLocaleString())}
                 {statRow('Modules completed', completedModules.toLocaleString())}
-                {statRow('Simulations this month', usageUsed.toLocaleString())}
-                {statRow('Learning XP', totalXp.toLocaleString(), progressSource === 'remote' ? 'Progress API connected' : 'Saved on this device')}
+                {statRow('Learning XP', totalXp.toLocaleString(), 'Saved on this device')}
               </div>
             </CardContent>
           </Card>
@@ -585,8 +494,8 @@ const DashboardPage: React.FC = () => {
                   <div className="mt-1 text-3xl font-semibold text-cyan-200">{averageMastery}%</div>
                 </div>
                 <div>
-                  <div className="text-sm text-text-400">Simulations</div>
-                  <div className="mt-1 text-3xl font-semibold text-text-100">{usageUsed.toLocaleString()}</div>
+                  <div className="text-sm text-text-400">Modules completed</div>
+                  <div className="mt-1 text-3xl font-semibold text-text-100">{completedModules}/{totalModules}</div>
                 </div>
               </div>
               <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-bg-800" aria-hidden="true">
@@ -623,43 +532,17 @@ const DashboardPage: React.FC = () => {
 
             <Card>
               <CardContent className="flex h-full flex-col p-5">
-                <div className="text-sm text-text-400">Plan</div>
-                <div className="mt-1 text-2xl font-semibold capitalize text-text-100">{user?.tier ?? 'free'}</div>
-
-                <div className="mt-4 flex items-baseline justify-between text-sm">
-                  <span className="text-text-400">Simulations this month</span>
-                  <span className="font-mono text-text-200">
-                    {usageUsed.toLocaleString()}
-                    <span className="text-text-500"> / {isFreeTier ? freeTierCap.toLocaleString() : '∞'}</span>
-                  </span>
-                </div>
-                {isFreeTier ? (
-                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-bg-800">
-                    <div
-                      className={`h-full rounded-full transition-all ${atCap ? 'bg-red-500' : 'bg-primary-500'}`}
-                      style={{ width: `${usagePct}%` }}
-                    />
-                  </div>
-                ) : (
-                  <p className="mt-2 text-xs text-text-500">Your plan includes unlimited simulations.</p>
-                )}
-
-                {atCap && (
-                  <div className="mt-3 rounded-lg border border-red-900/50 bg-red-950/40 p-3 text-sm text-red-300">
-                    You've reached your {freeTierCap} free simulations for the month.
-                  </div>
-                )}
-
-                {isFreeTier && (
-                  <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-                    <span className="text-xs text-text-500">
-                      {tiers.find((t) => t.tier === 'pro')?.description ?? 'Unlock unlimited simulations and the full lesson library.'}
-                    </span>
-                    <Button variant="primary" onClick={handleUpgradePro} loading={checkoutLoading}>
-                      Upgrade to Pro
-                    </Button>
-                  </div>
-                )}
+                <div className="text-sm text-text-400">Storage</div>
+                <div className="mt-1 text-2xl font-semibold text-text-100">On this device</div>
+                <p className="mt-4 text-sm leading-relaxed text-text-300">
+                  Your account, learning progress and profile are stored only in this browser.
+                  Nothing is sent to a server, so there is no database and no subscription.
+                </p>
+                <ul className="mt-4 space-y-1.5 text-sm text-text-400">
+                  <li>· Signing in on another device starts fresh.</li>
+                  <li>· Clearing browser data erases this account.</li>
+                  <li>· Simulations and AI answers still work online.</li>
+                </ul>
               </CardContent>
             </Card>
           </div>
@@ -692,8 +575,8 @@ const DashboardPage: React.FC = () => {
                 </Button>
                 <Button variant="ghost" onClick={handleNewCircuit}>New circuit</Button>
                 <Button variant="ghost" onClick={() => navigate('/tutor')}>AI Tutor</Button>
-                <Button variant="ghost" className="ml-auto" onClick={() => navigate('/billing')}>
-                  Manage subscription
+                <Button variant="ghost" className="ml-auto" onClick={() => navigate('/papers')}>
+                  Paper Lab
                 </Button>
               </div>
             </CardContent>

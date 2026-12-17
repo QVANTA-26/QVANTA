@@ -1,6 +1,5 @@
 import React from 'react';
 import type { User } from '@qvanta/types';
-import { getApiUrl } from '@/lib/api-client';
 
 type AvatarUser = Pick<User, 'email' | 'displayName' | 'avatarUrl' | 'avatarPreset'> | null | undefined;
 
@@ -62,7 +61,7 @@ const UserAvatar: React.FC<UserAvatarProps> = ({
     >
       {user?.avatarUrl ? (
         <img
-          src={getApiUrl(user.avatarUrl)}
+          src={user.avatarUrl}
           alt={`${label}'s profile photo`}
           className="h-full w-full object-cover"
           draggable={false}

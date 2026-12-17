@@ -1,91 +1,45 @@
 import { create } from 'zustand';
 import type { User } from '@qvanta/types';
-import { apiClient } from '@/lib/api-client';
+import { getLocalUser, saveLocalUser, signInLocal, signOutLocal, signUpLocal } from '@/lib/local-auth';
 
-interface AuthTokens {
-  accessToken: string;
-  refreshToken?: string;
-}
-
+/**
+ * Auth is device-local by design: the learner's account lives in this browser's
+ * storage and no server session or token is involved.
+ */
 interface AuthState {
   user: User | null;
-  tokens: AuthTokens | null;
   isAuthenticated: boolean;
-  setAuth: (user: User, tokens: AuthTokens) => void;
+  signIn: (email: string, password: string) => Promise<User>;
+  signUp: (email: string, password: string) => Promise<User>;
   setUser: (user: User) => void;
   logout: () => void;
 }
 
-const USER_KEY = 'qvanta_user';
-const TOKEN_KEY = 'qvanta_token';
-const REFRESH_KEY = 'qvanta_refresh_token';
+const initialUser = getLocalUser();
 
-const loadInitialState = (): Partial<AuthState> => {
-  try {
-    const accessToken = localStorage.getItem(TOKEN_KEY);
-    const refreshToken = localStorage.getItem(REFRESH_KEY);
-    const userStr = localStorage.getItem(USER_KEY);
+export const useAuthStore = create<AuthState>((set) => ({
+  user: initialUser,
+  isAuthenticated: Boolean(initialUser),
 
-    if (!accessToken) {
-      return { user: null, tokens: null, isAuthenticated: false };
-    }
+  signIn: async (email, password) => {
+    const user = await signInLocal({ email, password });
+    set({ user, isAuthenticated: true });
+    return user;
+  },
 
-    const user = userStr ? (JSON.parse(userStr) as User) : null;
-    const tokens: AuthTokens = { accessToken };
-    if (refreshToken) {
-      tokens.refreshToken = refreshToken;
-    }
+  signUp: async (email, password) => {
+    const user = await signUpLocal({ email, password });
+    set({ user, isAuthenticated: true });
+    return user;
+  },
 
-    return {
-      user,
-      tokens,
-      isAuthenticated: Boolean(accessToken && user)
-    };
-  } catch {
-    return { user: null, tokens: null, isAuthenticated: false };
-  }
-};
+  setUser: (user) => {
+    const persisted = saveLocalUser(user);
+    set({ user: persisted, isAuthenticated: true });
+  },
 
-export const useAuthStore = create<AuthState>((set) => {
-  const initial = loadInitialState();
-
-  return {
-    user: initial.user ?? null,
-    tokens: initial.tokens ?? null,
-    isAuthenticated: initial.isAuthenticated ?? false,
-
-    setAuth: (user: User, tokens: AuthTokens) => {
-      try {
-        localStorage.setItem(TOKEN_KEY, tokens.accessToken);
-        // Refresh tokens are issued as httpOnly cookies and never need to be
-        // readable by the browser application.
-        localStorage.removeItem(REFRESH_KEY);
-        localStorage.setItem(USER_KEY, JSON.stringify(user));
-      } catch {
-        // ignore persistence errors
-      }
-      set({ user, tokens: { accessToken: tokens.accessToken }, isAuthenticated: true });
-    },
-
-    setUser: (user: User) => {
-      try {
-        localStorage.setItem(USER_KEY, JSON.stringify(user));
-      } catch {
-        // ignore
-      }
-      set({ user });
-    },
-
-    logout: () => {
-      void apiClient.post('/auth/logout').catch(() => undefined);
-      try {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(REFRESH_KEY);
-        localStorage.removeItem(USER_KEY);
-      } catch {
-        // ignore
-      }
-      set({ user: null, tokens: null, isAuthenticated: false });
-    }
-  };
-});
+  logout: () => {
+    signOutLocal();
+    set({ user: null, isAuthenticated: false });
+  },
+}));

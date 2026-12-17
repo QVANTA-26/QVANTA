@@ -85,7 +85,7 @@
 
 ## Constraints
 - **Technical**:
-  - Keep existing routes (`/login`, `/register`, `/dashboard`, `/circuit`, `/tutor`, `/billing`, `/admin`) working. Do not wrap them in homepage styling.
+  - Keep existing routes (`/login`, `/register`, `/dashboard`, `/learn`, `/algorithms`, `/curriculum`, `/circuit`, `/tutor`, `/papers`) working. Do not wrap them in homepage styling.
   - Extend the existing tailwind preset (`packages/ui/src/tailwind-preset.ts`) with new palette tokens / fonts rather than duplicating config.
   - Add dependencies only to `apps/web/package.json` (not root): `gsap`, plus AssemblyScript/Rust tooling only if we implement WASM (otherwise none required).
   - Vite config may add server headers `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` as a dev-only opt-in to unlock SharedArrayBuffer — keep it scoped, verify the app still builds in preview mode without the headers (just no SAB).

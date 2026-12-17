@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { JwtAuthGuard, type AuthRequest } from '../auth/auth.middleware';
 import { AppError } from '../../lib/errors';
 import { analyzePaper } from './papers.service';
 
@@ -11,8 +10,6 @@ const analyzeSchema = z.object({
   pdfBase64: z.string().min(1).optional(),
 });
 
-papersRouter.use(JwtAuthGuard);
-
 /**
  * Turns a research-paper link or PDF into builder-ready circuits. The response
  * is a `PaperAnalysis`; the web app renders each circuit and can simulate it
@@ -20,11 +17,6 @@ papersRouter.use(JwtAuthGuard);
  */
 papersRouter.post('/analyze', async (req, res, next) => {
   try {
-    const authReq = req as AuthRequest;
-    if (!authReq.user) {
-      throw AppError.unauthorized();
-    }
-
     const parsed = analyzeSchema.safeParse(req.body);
     if (!parsed.success) {
       throw AppError.validation('Invalid paper request', parsed.error.flatten());

@@ -1,24 +1,6 @@
 name: qvanta
 
 services:
-  postgres-16:
-    image: pgvector/pgvector:pg16
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_USER: qvanta
-      POSTGRES_PASSWORD: qvanta
-      POSTGRES_DB: qvanta
-      POSTGRES_HOST_AUTH_METHOD: trust
-    volumes:
-      - qvanta-pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qvanta -d qvanta"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
   redis-7:
     image: redis:7-alpine
     ports:
@@ -63,30 +45,18 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgresql://qvanta:qvanta@postgres-16:5432/qvanta?schema=public
-      REDIS_URL: redis://redis-7:6379
       SIMULATOR_URL: http://simulator:8000
       WEB_ORIGIN: http://localhost:8080
-      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-jwt-refresh-secret-change-me}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@qvanta.com}
-      # Same dev hash as apps/api/.env.example; dollar signs must be escaped for Compose.
-      ADMIN_PASSWORD_HASH: "$$2b$$12$$QEF.Sv3ccXqUF8peDrnNAeBGcG6JvVgr5GJ8ACbnP8kFSR2D9ADui"
-      SEED_CURRICULUM: "1"
-      # AI providers for Tutor + Paper Lab. Set these in a .env next to this
+      # AI providers for the Tutor + Paper Lab. Set these in a .env next to this
       # compose file (or the shell) to enable Gemini (preferred) / Claude.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-1.5-flash}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    # Apply migrations before serving traffic, then start the compiled server.
-    command: sh -c "npx prisma migrate deploy --schema apps/api/prisma/schema.prisma && node apps/api/dist/main.js"
+    # Stateless compute only — no database, so we just start the compiled server.
+    command: node apps/api/dist/main.js
     ports:
       - "3001:3001"
     depends_on:
-      postgres-16:
-        condition: service_healthy
-      redis-7:
-        condition: service_healthy
       simulator:
         condition: service_healthy
     healthcheck:
@@ -113,5 +83,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  qvanta-pgdata:
   qvanta-redis:

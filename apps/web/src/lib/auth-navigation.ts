@@ -10,7 +10,7 @@ export const isSafeAuthRedirect = (value: string | null | undefined): value is s
   }
 
   const pathname = value.split(/[?#]/, 1)[0];
-  return pathname !== '/login' && pathname !== '/register' && pathname !== '/auth/google/callback';
+  return pathname !== '/login' && pathname !== '/register';
 };
 
 export const getSafeAuthRedirect = (value: string | null | undefined): string => {

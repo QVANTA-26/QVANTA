@@ -16,21 +16,22 @@ QVANTA addresses this learning workflow through an application that combines:
 - interactive quantum circuit construction
 - Qiskit-based circuit simulation
 - measurement result visualization
-- lesson modules and progress data
+- lesson modules and device-local progress
 - an AI tutor connected to lesson content and circuit context
-- user authentication, usage limits, and subscription handling
+- a Paper Lab that turns research papers into runnable circuits
+- device-local accounts, so learners need no hosted backend to sign in
 
 ## 2. Proposed Solution
 
-QVANTA provides a browser-based quantum learning environment. An authenticated user can create a circuit, place gates, edit the equivalent Qiskit-style code, run the circuit through a simulator, inspect measurement histograms, and ask the tutor questions about quantum computing or the current circuit.
+QVANTA provides a browser-based quantum learning environment. A learner can create a circuit, place gates, edit the equivalent Qiskit-style code, run the circuit through a simulator, inspect measurement histograms, ask the tutor questions about quantum computing or the current circuit, and lift circuits out of a research paper.
 
 The system is divided into three runtime applications:
 
 1. **Web application**: React and Vite frontend.
-2. **Platform API**: Node.js and Express backend.
+2. **Platform API**: stateless Node.js and Express service.
 3. **Simulator service**: Python FastAPI service using Qiskit Aer.
 
-PostgreSQL stores application data through Prisma. Redis is available for simulator job storage and messaging.
+Accounts, learning progress, tutor threads, and saved circuits are stored in the learner's browser. The API keeps no database, so the product runs without paid infrastructure.
 
 ## 3. System Architecture
 
@@ -38,19 +39,19 @@ PostgreSQL stores application data through Prisma. Redis is available for simula
 Browser
   |
   | React + Vite frontend
-  | /api requests with JWT access token
+  | local storage: accounts, progress, tutor threads, circuits
+  | /api requests (stateless, no auth tokens)
   v
 Node.js Express API
   |
-  |-- PostgreSQL through Prisma
-  |-- Redis client and usage-related infrastructure
-  |-- Stripe billing integration
-  |-- Optional Google OAuth
-  |-- Optional Anthropic Claude tutor integration
+  |-- Tutor (Gemini/Claude + local RAG over the checked-in curriculum)
+  |-- Simulation bridge -> SIMULATOR_URL
+  |-- Paper Lab analysis (link or PDF -> circuits)
+  |-- Health
   v
 Python FastAPI Simulator
   |
-  |-- Qiskit circuit parsing
+  |-- Qiskit circuit parsing (QASM 2, JSON AST, restricted Qiskit code)
   |-- Qiskit Aer execution
   |-- Optional Redis job state
   v
@@ -59,8 +60,8 @@ Simulation results
 
 ### Repository Components
 
-- `apps/web`: frontend pages, routing, state management, circuit UI, tutor UI, and simulation result display.
-- `apps/api`: authentication, users, circuits, lessons, tutor, simulations, billing, admin, and health routes.
+- `apps/web`: frontend pages, routing, state management, circuit UI, tutor UI, Paper Lab, and simulation result display.
+- `apps/api`: stateless tutor, simulation bridge, paper analysis, and health routes.
 - `apps/simulator`: FastAPI service that parses and executes circuit representations.
 - `packages/types`: shared TypeScript types.
 - `packages/ui`: shared React UI components and Tailwind configuration.
@@ -73,93 +74,49 @@ Simulation results
 The API starts in `apps/api/src/main.ts`. It configures:
 
 - Helmet security headers
-- CORS with credential support
-- cookie parsing
+- CORS with an origin allow-list
 - JSON request parsing
-- raw request handling for Stripe webhooks
-- Passport initialization
 - route modules
 - centralized application and unexpected-error responses
 
 The available route groups are:
 
-- `/auth`
-- `/users`
-- `/billing`
-- `/admin`
-- `/circuits`
 - `/tutor`
 - `/simulations`
-- `/lessons`
+- `/papers`
 - `/health`
 
-### Authentication
+The API is stateless: it holds no user records and issues no tokens. Requests carry no authentication headers.
 
-The authentication implementation supports:
+### Device-local Accounts
 
-- email and password registration
-- email and password login
-- bcrypt password hashing
-- short-lived access JWTs
-- seven-day refresh JWTs
-- refresh-token hashing and database storage
-- refresh-token rotation
-- optional Google OAuth
-- role checks for administrative routes
+Authentication is handled entirely in the browser in `apps/web/src/lib/local-auth.ts`. There is no `/auth` route on the server.
 
-Protected routes use the JWT authentication middleware. Administrative routes require `admin` or `org_admin` roles.
-
-### Database
-
-The Prisma schema contains models for:
-
-- users and roles
-- user tiers and monthly simulation usage
-- organizations and organization members
-- course modules
-- lesson progress
-- tutor conversations
-- subscription events
-- refresh tokens
-- saved circuits
-
-Circuit operations are stored as JSON associated with the circuit owner.
-
-### Circuit API
-
-Authenticated users can:
-
-- list their saved circuits
-- create circuits
-- retrieve a circuit by ID
-- update a circuit
-- delete a circuit
-
-Circuit validation supports the gates represented in the API schema: `H`, `X`, `Y`, `Z`, `CNOT`, and `Measure`.
+- Email and password accounts are stored in browser local storage.
+- Passwords are never stored in clear text: each account keeps a salted PBKDF2-SHA256 digest derived with the Web Crypto API (a keyed FNV-1a stretch is used only when `crypto.subtle` is unavailable, such as on an insecure origin).
+- The signed-in session is a small record in local storage.
+- The trade-off is explicit: an account and its data exist only in the browser profile that created them.
 
 ### Simulation API
 
-The Node API validates simulation requests and forwards them to the Python simulator. It supports these circuit representations in the API contract:
+The API validates simulation requests and forwards them to the Python simulator. It supports these circuit representations:
 
 - `qasm2`
 - `json_ast`
 - `qiskit_code`
 
-The configured backend is `qiskit_aer`. The API applies tier limits before forwarding the request and increments the user's simulation usage after a successful simulation response.
+Each request carries `circuit_repr` with a `kind` and `value`, a `backend` (`qiskit_aer`), and a shot count clamped to a maximum of 65,536. The API returns the simulator response or a JSON error; when the simulator is unreachable it returns a `502` that the UI surfaces cleanly.
 
 ### Tutor API
 
-The tutor backend supports:
+The tutor is a single stateless turn. The browser owns the conversation thread and sends the last few turns with each request. The tutor backend supports:
 
-- conversation listing
-- conversation creation
-- chat requests
-- optional circuit context in a chat request
-- conversation persistence
-- course-module context retrieval
+- prompt, optional circuit context, optional module context, and recent history
+- local retrieval-augmented generation (RAG) scored from the checked-in `apps/web/src/data/curriculum.json` — no database
 - circuit warning detection
+- an overall time ceiling per turn
 
-When an Anthropic API key is configured, the service can call Claude. Without that key, it uses the implemented keyword-based canned-reply path.
+When a `GEMINI_API_KEY` is configured the service calls Google Gemini; when only an `ANTHROPIC_API_KEY` is present it calls Claude. With neither key, it uses a deterministic keyword-coaching engine over the same curriculum, so the tutor works fully offline without secrets.
 
 The circuit checks include:
 
@@ -167,27 +124,13 @@ The circuit checks include:
 - CNOT control and target using the same qubit
 - qubit indices outside the circuit range
 
-### Billing and Usage
+### Paper Lab API
 
-The implemented tiers are Free and Pro.
+`POST /papers/analyze` accepts a paper link or an uploaded PDF (base64). A link is fetched and extracted, or the PDF is decoded, then Gemini is asked to lift the circuits out of the text. The response is a `PaperAnalysis` with a summary, key takeaways, one or more circuits, and non-fatal warnings. Each returned circuit can be rendered and simulated through the existing `/simulations` endpoint.
 
-- Free: 50 simulations per month and a maximum of 1024 shots.
-- Pro: configured for high simulation capacity and a maximum of 65536 shots.
+### Health API
 
-The API integrates with Stripe Checkout, the Stripe billing portal, and webhook processing. Stripe subscription events update the stored user tier and are logged in the database.
-
-### Health and Admin APIs
-
-The health endpoint checks PostgreSQL connectivity and reports `ok` or `degraded`.
-
-The admin API exposes:
-
-- total users
-- total circuits
-- total conversations
-- total organizations
-- aggregated simulation usage
-- a list of users
+The health endpoint reports the API's own liveness. It does not check a database, because there is none.
 
 ## 5. Simulator Implementation
 
@@ -206,9 +149,9 @@ The simulator can parse:
 - the QVANTA JSON circuit AST
 - a restricted Qiskit Python-code format
 
-The JSON circuit format contains the number of qubits and a list of operations. The supported JSON gates are `H`, `X`, `Y`, `Z`, `CNOT`, and `Measure`.
+It supports the full gate set shared in `packages/types`: single-qubit gates (including `H`, `X`, `Y`, `Z`, phase and `sqrt` gates), parameterized rotations (`RX`, `RY`, `RZ`, `P`), two-qubit controlled and SWAP gates, three-qubit gates (`CCX`, `CSWAP`, `CCZ`), and the non-unitary `Measure`, `Barrier`, and `Reset` operations.
 
-The service validates qubit indices, CNOT targets, gate names, and supported angle expressions. It returns simulation results including measurement counts and circuit-related result data when available.
+The service validates qubit indices, control targets, gate names, and supported angle expressions. It returns simulation results including measurement counts and per-qubit Bloch data when available.
 
 When Redis is available, the simulator queue stores job state for a limited period and publishes simulation jobs. The FastAPI application also supports inline operation when Redis is unavailable.
 
@@ -218,39 +161,29 @@ When Redis is available, the simulator queue stores job state for a limited peri
 
 The React application defines these routes:
 
-- `/`: public homepage
-- `/login`: login page
-- `/register`: registration page
-- `/auth/google/callback`: Google OAuth completion page
+- `/`: public landing page
+- `/home`: animated homepage showcase
+- `/login`: device-local login page
+- `/register`: device-local registration page
+- `/terms`, `/privacy`: legal baseline pages
 - `/dashboard`: protected dashboard
+- `/learn`: protected learning workspace
+- `/algorithms`: protected algorithm modules
+- `/curriculum`: protected curriculum explorer
 - `/circuit/:id?`: protected circuit builder
 - `/tutor`: protected AI tutor
-- `/billing`: protected billing page
-- `/admin`: protected admin page
+- `/papers`: protected Paper Lab
+- `*`: not-found
 
-Unauthenticated users are redirected to `/login` for protected routes.
+Protected routes require a device-local session; unauthenticated users are redirected to `/login`.
 
 ### Authentication State
 
-The frontend uses Zustand to store:
-
-- the current user
-- access token
-- refresh token
-- authentication status
-
-The Axios API client adds the access token to requests. When an API response returns HTTP 401, it attempts to refresh the access token and retries the original request.
+The frontend uses Zustand to store the current user and session state. The Axios API client is a plain client: requests carry no tokens and there is no refresh/retry interceptor, because the server is stateless.
 
 ### Dashboard
 
-The dashboard loads the current user, lessons, and public billing tiers. It displays:
-
-- current account tier
-- monthly simulation usage
-- Free-tier usage limit
-- upgrade action for Pro
-- quick actions for circuit building, tutor chat, and billing
-- lesson modules and progress status
+The dashboard shows the learner's device-local profile, module progress, and quick actions for the circuit builder, tutor, and Paper Lab.
 
 ### Circuit Builder
 
@@ -276,54 +209,33 @@ The editor converts circuit state into Qiskit-style code. Code can be parsed bac
 
 ### Simulation Results
 
-The frontend sends the circuit to `/simulations`, waits for the simulator response or job result, and displays measurement counts in a Recharts bar chart.
-
-The result view shows:
-
-- backend name
-- shot count
-- number of outcomes
-- outcome labels
-- measurement counts
-- outcome percentages
-- the most frequent outcome
-
-The current frontend simulation request in `CodeEditorPanel.tsx` sends `format` and `circuit`, while the Express simulation route validates `circuit_repr` with `kind` and `value`. This is an existing integration mismatch in the codebase and means the frontend simulation flow requires alignment before it can reliably use the simulator API.
+The frontend sends the circuit to `/simulations` as a `json_ast` representation, polls the job until it finishes, and displays measurement counts in a Recharts bar chart. The result view shows the backend name, shot count, number of outcomes, outcome labels, measurement counts, outcome percentages, and the most frequent outcome.
 
 ### AI Tutor Interface
 
-The tutor interface provides:
+The tutor interface provides prompt input, optional current-circuit attachment, displayed user and assistant messages, lesson context labels returned by the API, speech synthesis, and avatar preset selection. Conversation threads are kept in the browser.
 
-- conversation selection
-- new conversation handling
-- prompt input
-- optional current-circuit attachment
-- displayed user and assistant messages
-- lesson context labels when returned by the API
-- speech synthesis integration when the tutor speech helper is available
-- avatar preset selection
+### Paper Lab
+
+Paper Lab accepts a paper link or a PDF upload (capped at 6 MB), sends it to `/papers/analyze`, and renders each extracted circuit in 3D or 2D. Each circuit can be run on the simulator or opened in the circuit builder.
 
 ### Homepage
 
-The homepage is composed of multiple animated React sections. It uses the homepage components and GSAP hook already present in `apps/web/src/components/homepage`.
+The landing and homepage routes are composed of animated React sections using the homepage components and GSAP hook already present in `apps/web/src/components/homepage`.
 
 ## 7. End-to-End User Flow
 
 1. The user opens the web application.
-2. The user registers or logs in.
-3. The frontend stores the returned authentication tokens.
-4. The user opens the dashboard.
-5. The dashboard loads user data, lessons, and tier information.
-6. The user opens the circuit builder.
-7. The user places gates in the 3D or Lite 2D view, or edits the Qiskit-style code.
-8. The frontend converts the circuit into the API's JSON representation.
-9. The Express API validates the request and checks usage limits.
-10. The API forwards the request to the FastAPI simulator.
-11. Qiskit Aer executes the circuit.
-12. The frontend displays the returned measurement histogram.
-13. The user can attach the current circuit to a tutor question.
-14. The tutor service uses the circuit and available lesson context to create a response.
-15. Conversations are stored for later retrieval.
+2. The user registers or logs in locally; the account is saved in the browser.
+3. The user opens the dashboard.
+4. The user opens the circuit builder.
+5. The user places gates in the 3D or Lite 2D view, or edits the Qiskit-style code.
+6. The frontend converts the circuit into the JSON AST representation.
+7. The Express API validates the request and forwards it to the FastAPI simulator.
+8. Qiskit Aer executes the circuit.
+9. The frontend displays the returned measurement histogram.
+10. The user can attach the current circuit to a tutor question; the browser sends the recent turns with the request.
+11. The user can open Paper Lab to turn a paper into circuits and run them.
 
 ## 8. Technology Stack
 
@@ -348,15 +260,9 @@ The homepage is composed of multiple animated React sections. It uses the homepa
 - Node.js
 - Express
 - TypeScript
-- Prisma
-- PostgreSQL
-- JWT
-- bcrypt
-- Passport Google OAuth
-- Stripe
-- Redis
 - Zod
 - Winston
+- Web Crypto PBKDF2 (browser-side auth)
 
 ### Simulator
 
@@ -365,53 +271,28 @@ The homepage is composed of multiple animated React sections. It uses the homepa
 - Qiskit
 - Qiskit Aer
 - NumPy
-- Redis client
+- Redis client (optional)
 
 ## 9. Application Workflows
 
 ### 9.1 Local Registration and Login Workflow
 
 1. The user opens `/register` or `/login` in the React application.
-2. The frontend sends the email and password to `/auth/register` or `/auth/login`.
-3. The Express API validates the request with Zod.
-4. During registration, the password is hashed with bcrypt and a user is created in PostgreSQL through Prisma.
-5. During login, the API compares the supplied password with the stored bcrypt hash.
-6. The API issues an access token and refresh token.
-7. The refresh token is also written as an HTTP-only cookie.
-8. The frontend stores the returned authentication data through the Zustand auth store.
-9. The user is redirected to `/dashboard`.
+2. The frontend validates the email and password.
+3. During registration, the password is salted and hashed with PBKDF2-SHA256 through the Web Crypto API, and a user record is written to local storage.
+4. During login, the supplied password is re-derived and compared with the stored digest.
+5. A session record is written to local storage and the user is redirected to `/dashboard`.
 
-### 9.2 Access Token Refresh Workflow
+### 9.2 Dashboard Loading Workflow
 
-1. The frontend API client adds the stored access token to outgoing requests.
-2. If the API returns HTTP 401, the Axios response interceptor calls `/api/auth/refresh`.
-3. The refresh token is sent from local storage or the refresh-token cookie.
-4. The API verifies the refresh token and checks its hashed database record and expiry.
-5. The old stored refresh token is deleted.
-6. A new access and refresh token pair is issued and stored.
-7. The original failed request is retried with the new access token.
-8. If refresh fails, frontend authentication storage is cleared and the user is sent to `/login`.
+1. The protected route checks the device-local session.
+2. The dashboard reads the current user and module progress from local storage.
+3. The frontend renders the profile, progress, and quick actions.
 
-### 9.3 Google OAuth Workflow
-
-1. The frontend can start Google authentication through the backend Google route.
-2. The Express API uses Passport Google OAuth when the required Google environment variables are configured.
-3. The callback finds or creates the user using the Google profile ID and email.
-4. The API issues tokens and redirects to the frontend callback route.
-5. The frontend callback reads the access token, loads `/users/me`, stores the user and tokens, and redirects to `/dashboard`.
-
-### 9.4 Dashboard Loading Workflow
-
-1. The protected route checks the Zustand authentication state.
-2. The dashboard requests `/users/me`, `/lessons`, and `/billing/tiers`.
-3. The API loads the current user, course modules, progress status, and public tier definitions.
-4. The frontend updates the user store and renders usage, tier, quick actions, and learning modules.
-5. If the user is on the Free tier, the dashboard displays the simulation usage limit and Pro upgrade action.
-
-### 9.5 Circuit Construction Workflow
+### 9.3 Circuit Construction Workflow
 
 1. The user opens `/circuit/:id?`.
-2. The circuit store initializes a circuit with four qubits and eight timesteps when no circuit is loaded.
+2. The circuit store initializes a circuit when no circuit is loaded.
 3. The user changes the qubit or timestep count through the circuit toolbar.
 4. The user places gates using the 3D scene, Lite 2D scene, keyboard cursor, or code editor.
 5. The circuit store validates the local dimensions and removes operations outside the updated dimensions.
@@ -419,87 +300,43 @@ The homepage is composed of multiple animated React sections. It uses the homepa
 7. When code is applied or the editor loses focus, the frontend parses the code and updates the circuit store.
 8. Invalid code produces Monaco editor markers and an error status.
 
-### 9.6 Circuit Simulation Workflow
+### 9.4 Circuit Simulation Workflow
 
 1. The user chooses a shot count and selects Simulate in the code editor.
-2. The frontend reads the current circuit from the circuit store.
+2. The frontend reads the current circuit from the circuit store and builds a `json_ast` representation.
 3. The frontend sends a request to `/simulations`.
-4. The Express API authenticates the request and validates the simulation limits.
-5. The API forwards the request to the FastAPI simulator at `SIMULATOR_URL` or `http://localhost:8000`.
-6. The simulator parses the circuit representation and creates a Qiskit circuit.
-7. Qiskit Aer executes the circuit and produces measurement results.
-8. The API increments the user's simulation usage after a successful response.
-9. The frontend renders the result as a Recharts measurement histogram.
+4. The Express API validates the payload and forwards the request to the FastAPI simulator at `SIMULATOR_URL`.
+5. The simulator parses the circuit representation and creates a Qiskit circuit.
+6. Qiskit Aer executes the circuit and produces measurement results.
+7. The frontend polls the job until it completes and renders the result as a Recharts measurement histogram.
 
-The current implementation has a request-contract mismatch at step 3: the frontend sends `format` and `circuit`, while the Express API expects `circuit_repr` containing `kind` and `value`. This workflow is therefore documented as the intended implemented path, with the mismatch recorded as an existing integration issue.
-
-### 9.7 Saved Circuit API Workflow
-
-1. An authenticated client sends a circuit request to `/circuits`.
-2. The API validates the circuit name, qubit count, timestep count, and operations.
-3. Prisma creates or updates the circuit under the authenticated user's owner ID.
-4. Circuit listing and retrieval only return circuits owned by that user.
-5. Delete requests verify ownership before removing the circuit.
-
-### 9.8 AI Tutor Workflow
+### 9.5 AI Tutor Workflow
 
 1. The user opens `/tutor`.
-2. The frontend requests saved conversations from `/tutor/conversations`.
-3. The user selects an existing thread or starts a new conversation.
-4. The user enters a question and can attach the current circuit context.
-5. The frontend sends the question to `/tutor/chat`.
-6. The API validates the prompt, conversation ID, and optional circuit structure.
-7. The tutor service loads course modules and ranks relevant content using the implemented keyword matching path.
-8. The tutor service checks the circuit for measurement, CNOT, and qubit-index issues.
-9. If Anthropic is configured, the service sends the relevant context and recent conversation history to Claude.
-10. Otherwise, the service generates the implemented keyword-based fallback response.
-11. The response and conversation messages are stored in PostgreSQL.
-12. The frontend displays the response and can trigger the available tutor speech integration.
+2. The browser holds the conversation threads; nothing is loaded from a server.
+3. The user enters a question and can attach the current circuit context.
+4. The frontend sends the question, recent history, and optional circuit to `/tutor/chat`.
+5. The API validates the prompt and optional circuit structure.
+6. The tutor service ranks relevant content from the checked-in curriculum.
+7. The tutor service checks the circuit for measurement, CNOT, and qubit-index issues.
+8. If Gemini (or Claude) is configured, the service sends the relevant context and recent history to the model.
+9. Otherwise, the service generates the deterministic keyword-based fallback response.
+10. The frontend displays the response and can trigger the tutor speech integration.
 
-### 9.9 Avatar Preset Workflow
+### 9.6 Paper Lab Workflow
 
-1. The user opens the avatar customization control on the tutor page.
-2. The user selects an avatar preset.
-3. The frontend sends the selected numeric preset to `/users/me` with a PATCH request.
-4. The API validates the preset range and updates the user record.
-5. The frontend updates the stored user state and uses the selected preset in the tutor view.
+1. The user opens `/papers`.
+2. The user pastes a paper link or uploads a PDF.
+3. The frontend sends the request to `/papers/analyze`.
+4. The API fetches or decodes the paper and asks Gemini to extract the circuits.
+5. The frontend renders each circuit and can run it on the simulator or open it in the builder.
 
-### 9.10 Free-Tier Usage Workflow
-
-1. A simulation request reaches the Express simulation route.
-2. The API loads the latest tier and usage values from PostgreSQL.
-3. If the stored usage month is different from the current month, the API resets the simulation count.
-4. The API checks the Free-tier monthly simulation count and maximum shot count.
-5. If a limit is exceeded, the API returns a payment-required or bad-request error.
-6. If the simulation succeeds, the API increments the user's simulation count.
-
-### 9.11 Pro Subscription Workflow
-
-1. A Free-tier user selects the Pro upgrade action.
-2. The frontend sends a request to `/billing/checkout` with the Pro tier.
-3. The API creates a Stripe Checkout session using the configured price ID.
-4. The user completes checkout on Stripe.
-5. Stripe sends a webhook to `/billing/webhook`.
-6. The API verifies the webhook signature using the configured webhook secret.
-7. The API updates the user's Stripe customer ID and tier to Pro for successful subscription events.
-8. Subscription events are stored in the `SubscriptionEvent` table.
-
-### 9.12 Admin Monitoring Workflow
-
-1. An authenticated user requests an admin route.
-2. The JWT middleware validates the user token.
-3. The role middleware allows only `admin` and `org_admin` users.
-4. The API loads aggregate counts and recent user records from PostgreSQL.
-5. The admin frontend displays the returned platform statistics and user information.
-
-### 9.13 Health Check Workflow
+### 9.7 Health Check Workflow
 
 1. A client requests `/health` on the Express API.
-2. The API runs `SELECT 1` through Prisma.
-3. If the database responds, the API returns HTTP 200 with database status `up`.
-4. If the database check fails, the API returns HTTP 503 with overall status `degraded`.
+2. The API returns HTTP 200 with an `ok` status and the API service state.
 
-### 9.14 Simulator Redis Workflow
+### 9.8 Simulator Redis Workflow
 
 1. The simulator attempts to connect to Redis during application startup.
 2. If Redis is available, job state can be stored with an expiry and jobs can be published to the simulator channel.
@@ -510,39 +347,32 @@ The current implementation has a request-contract mismatch at step 3: the fronte
 
 The codebase contains implementation for:
 
-- local account registration and login
-- optional Google OAuth configuration
+- device-local account registration and login
 - protected frontend routes
-- saved circuit CRUD APIs
 - interactive circuit editing
 - 3D and 2D circuit views
 - Qiskit-style code editing
 - Qiskit Aer simulation requests
 - measurement histogram display
-- monthly simulation usage enforcement
-- Stripe checkout and webhook handling
-- lesson module retrieval
-- persisted tutor conversations
-- circuit-aware tutor requests
-- optional Claude tutor mode
-- admin statistics and user listing
-- database health reporting
+- lesson module retrieval and device-local progress
+- browser-owned tutor threads
+- circuit-aware tutor requests and local curriculum RAG
+- optional Gemini or Claude tutor mode
+- Paper Lab circuit extraction from a link or PDF
+- a health endpoint
 
 ## 11. Current Scope Boundaries
 
 The following points are stated from the implementation and configuration currently present:
 
-- Claude tutor responses depend on the Anthropic API key; without it, the backend uses the implemented fallback response engine.
-- Google login depends on Google OAuth configuration.
-- Stripe operations depend on Stripe configuration and price IDs.
+- Model-based tutor responses depend on a Gemini or Anthropic API key; without a key, the backend uses the implemented deterministic fallback engine.
+- Paper Lab circuit extraction depends on Gemini being reachable.
 - Simulation requests depend on the FastAPI simulator being available at the configured URL.
 - Redis is optional for simulator queue behavior; the simulator can run in offline inline mode.
-- The frontend includes a local development authentication fallback for localhost.
-- The API stores saved circuits, but the current circuit builder page contains a placeholder cleanup effect indicating that loading and saving by route ID is planned in that UI path.
-- The frontend and API currently use different field names for the simulation request payload, as described in the Simulation Results section.
+- Accounts and learning data live on the user's device and are not synced to any server.
 
 ## 12. Conclusion
 
-QVANTA is implemented as an integrated quantum education platform. Its main workflow connects interactive circuit construction, editable Qiskit-style code, Qiskit Aer execution, visual measurement results, course data, and circuit-aware tutoring in one authenticated web application.
+QVANTA is implemented as an integrated quantum education platform. Its main workflow connects interactive circuit construction, editable Qiskit-style code, Qiskit Aer execution, visual measurement results, course data, and circuit-aware tutoring in one web application.
 
-The architecture is separated into a React frontend, an Express platform API, and a FastAPI quantum simulator, with PostgreSQL persistence and optional Redis, Stripe, Google OAuth, and Anthropic integrations.
+The architecture is separated into a React frontend, a stateless Express platform API, and a FastAPI quantum simulator. Account and progress data live in the browser, with Gemini/Claude as optional AI providers and Redis as an optional simulator queue.

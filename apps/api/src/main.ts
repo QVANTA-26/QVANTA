@@ -2,31 +2,27 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction, type Express } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import cookieParser from 'cookie-parser';
-import passport from 'passport';
 
 import { logger } from './lib/logger';
 import { AppError } from './lib/errors';
 
-import { authRouter } from './modules/auth/auth.router';
-import { usersRouter } from './modules/users/users.router';
-import { billingRouter } from './modules/billing/billing.router';
-import { adminRouter } from './modules/admin/admin.router';
-import { circuitsRouter } from './modules/circuits/circuits.router';
 import { tutorRouter } from './modules/tutor/tutor.router';
 import { healthRouter } from './modules/health/health.router';
 import { simulationsRouter } from './modules/simulations/simulations.router';
-import { lessonsRouter } from './modules/lessons/lessons.router';
 import { papersRouter } from './modules/papers/papers.router';
 
-import { seedAdminUser } from './seeders/admin';
-import { seedCurriculumModules } from './seeders/curriculum';
-
+/**
+ * QVANTA API — stateless compute only.
+ *
+ * Accounts, learning progress and conversations live entirely in the browser,
+ * so this server keeps no database. It exposes just the endpoints the web app
+ * needs: the AI tutor, the quantum simulator bridge and Paper Lab analysis.
+ */
 function createApp(): Express {
   const app = express();
 
   // `cross-origin` on the resource policy lets the separately hosted web app
-  // render profile photos straight from this API via `<img src>`.
+  // render resources straight from this API.
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -60,31 +56,15 @@ function createApp(): Express {
     })
   );
 
-  app.use(cookieParser());
-
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path === '/billing/webhook') {
-      express.raw({ type: 'application/json' })(req, res, next);
-    } else {
-      express.json({ limit: '10mb' })(req, res, next);
-    }
-  });
-
-  app.use(passport.initialize());
+  app.use(express.json({ limit: '10mb' }));
 
   app.use((req: Request, _res: Response, next: NextFunction) => {
     logger.http(`${req.method} ${req.path}`);
     next();
   });
 
-  app.use('/auth', authRouter);
-  app.use('/users', usersRouter);
-  app.use('/billing', billingRouter);
-  app.use('/admin', adminRouter);
-  app.use('/circuits', circuitsRouter);
   app.use('/tutor', tutorRouter);
   app.use('/simulations', simulationsRouter);
-  app.use('/lessons', lessonsRouter);
   app.use('/papers', papersRouter);
   app.use('/health', healthRouter);
 
@@ -130,24 +110,9 @@ function createApp(): Express {
   return app;
 }
 
-async function bootstrap(): Promise<void> {
+function bootstrap(): void {
   const port = Number(process.env.PORT ?? 3001);
   const app = createApp();
-
-  try {
-    await seedAdminUser();
-  } catch (err) {
-    logger.warn(`Admin seeding failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
-
-  if (process.env.SEED_CURRICULUM === '1') {
-    try {
-      const count = await seedCurriculumModules();
-      logger.info(`Curriculum seed complete: ${count} modules available to the learning API`);
-    } catch (err) {
-      logger.warn(`Curriculum seeding failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
 
   app.listen(port, () => {
     logger.info(`Qvanta API server listening on port ${port}`);
@@ -155,7 +120,4 @@ async function bootstrap(): Promise<void> {
   });
 }
 
-bootstrap().catch((err) => {
-  logger.error(`Failed to bootstrap API: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-});
+bootstrap();

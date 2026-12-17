@@ -5,8 +5,6 @@ import ChatPanel, { readSessionModuleContext, type TutorModuleContext } from '@/
 import { useAuthStore } from '@/store/auth';
 import { AvatarPresetPicker } from '@qvanta/ui';
 import type { AvatarPresetId } from '@qvanta/ui';
-import { apiClient } from '@/lib/api-client';
-import type { User } from '@qvanta/types';
 
 const TutorPage: React.FC = () => {
   const user = useAuthStore((s) => s.user);
@@ -23,10 +21,9 @@ const TutorPage: React.FC = () => {
     setSavingPreset(true);
     try {
       const numericPreset: number = typeof presetId === 'number' ? presetId : Number(presetId) || 0;
-      const res = await apiClient.patch<User>('/users/me', { avatarPreset: numericPreset });
-      setUser(res.data);
-    } catch {
-      // ignore; optimistic update already handled by picker UX
+      if (user) {
+        setUser({ ...user, avatarPreset: numericPreset });
+      }
     } finally {
       setSavingPreset(false);
     }

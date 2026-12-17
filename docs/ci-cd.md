@@ -9,24 +9,22 @@
 3. Run `npm ci --no-audit --no-fund` from the root. `npm ci` is required so the
    checked-in `package-lock.json` is the install contract.
 4. Run `npm test` for the dependency-free repository verification.
-5. Run `npm run prisma:generate` to generate the API's local Prisma client.
-6. Run `npm run typecheck`; the root command emits shared package declarations
+5. Run `npm run typecheck`; the root command emits shared package declarations
    before checking all workspaces.
-7. Run `npm run build`; the root command builds shared packages before the API and
+6. Run `npm run build`; the root command builds shared packages before the API and
    web applications.
-8. Run `npm run docker:check` to build the production web image.
+7. Run `npm run docker:check` to build the production web image.
 
-After installation, steps 4–7 use repository files and installed dependencies;
-they do not call the API, database, simulator, or third-party AI/billing services.
-The Docker step can use cached base images on a developer machine, but a clean CI
-runner may need to pull the declared Node and nginx base images.
+After installation, steps 4–6 use repository files and installed dependencies;
+they do not call the API, simulator, or third-party AI services. The Docker step
+can use cached base images on a developer machine, but a clean CI runner may need
+to pull the declared Node and nginx base images.
 
 Run the non-Docker checks locally with:
 
 ```bash
 npm ci
 npm test
-npm run prisma:generate
 npm run typecheck
 npm run build
 # or the same checks through Make:
@@ -64,8 +62,9 @@ git push origin v0.1.0
 ## Deployment limitations
 
 The tag workflow publishes the web container; it does not deploy an environment.
-It does not provision PostgreSQL or Redis, run Prisma migrations, start the API or
-simulator, configure DNS/TLS, or apply Kubernetes/cloud-provider resources. A
-deployment operator must pull the published web image and provide the runtime
-services and environment configuration separately. The repository currently has
-no workflow that claims those operations are automatic.
+It does not provision Redis, start the API or simulator, configure DNS/TLS, or
+apply Kubernetes/cloud-provider resources. The API is stateless and needs no
+database, so there are no migrations to run. A deployment operator must pull the
+published web image and provide the runtime services and environment
+configuration separately. The repository currently has no workflow that claims
+those operations are automatic.

@@ -11,7 +11,7 @@ Prerequisites:
 - npm 9+
 - Python 3.11+ (only for local simulator development)
 
-Start PostgreSQL, Redis, the simulator, the API, and the web app:
+Start Redis, the simulator, the API, and the web app:
 
 ```powershell
 docker compose -f infra/docker-compose.yml up --build
@@ -25,7 +25,7 @@ Stop the stack:
 docker compose -f infra/docker-compose.yml down
 ```
 
-Remove database and Redis data:
+Remove Redis data:
 
 ```powershell
 docker compose -f infra/docker-compose.yml down -v
@@ -52,20 +52,16 @@ Copy-Item apps/simulator/.env.example apps/simulator/.env
 
 Third-party credentials can remain blank or use placeholder values for demo mode. Do not commit the generated `.env` files.
 
-### 3. Start PostgreSQL and Redis
+### 3. Start Redis (optional)
+
+Redis is only needed when the simulator queues large jobs; inline execution works
+without it.
 
 ```powershell
-docker compose -f infra/docker-compose.yml up -d postgres-16 redis-7
+docker compose -f infra/docker-compose.yml up -d redis-7
 ```
 
-### 4. Generate Prisma and apply migrations
-
-```powershell
-npm --workspace api run prisma:generate
-npm --workspace api run prisma:migrate
-```
-
-### 5. Start three terminals
+### 4. Start three terminals
 
 Simulator:
 
@@ -74,7 +70,7 @@ cd apps/simulator
 python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-API:
+API (stateless — no database or migrations needed):
 
 ```powershell
 npm --workspace api run dev

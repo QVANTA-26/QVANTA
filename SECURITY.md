@@ -20,15 +20,17 @@ suggested mitigation. Remove secrets from the report and use synthetic data.
 
 ## Security boundaries
 
-- Never commit `.env` files, API keys, JWT secrets, Stripe credentials, OAuth secrets,
-  database passwords, or provider tokens.
+- Never commit `.env` files, API keys, or provider tokens. The only secrets this
+  project uses are the optional AI-provider keys (`GEMINI_API_KEY`,
+  `ANTHROPIC_API_KEY`).
 - Treat the local demo account and Docker Compose credentials as development-only.
 - Do not put personal, regulated, confidential, or research-sensitive content into
   local/demo tutor prompts or circuits.
-- Review provider retention and model-training settings before enabling production AI,
-  billing, OAuth, analytics, or simulator integrations.
-- The GHCR release workflow publishes the web image only; it does not run migrations,
-  deploy the API, or configure production infrastructure.
+- Accounts and learning data live in the user's browser; review provider retention
+  and model-training settings before enabling production AI or simulator
+  integrations.
+- The GHCR release workflow publishes the web image only; it does not deploy the API
+  or configure production infrastructure.
 
 See [`docs/security-privacy.md`](docs/security-privacy.md) and the public
 [`/privacy`](apps/web/src/pages/Privacy.tsx) notice for the documented data-flow

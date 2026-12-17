@@ -7,11 +7,9 @@ const LandingPage = lazy(() => import('@/pages/Landing'));
 const HomepagePage = lazy(() => import('@/pages/Homepage'));
 const LoginPage = lazy(() => import('@/pages/Login'));
 const RegisterPage = lazy(() => import('@/pages/Register'));
-const VerifyEmailPage = lazy(() => import('@/pages/VerifyEmail'));
 const TermsPage = lazy(() => import('@/pages/Terms'));
 const PrivacyPage = lazy(() => import('@/pages/Privacy'));
 const NotFoundPage = lazy(() => import('@/pages/NotFound'));
-const AuthGoogleCallbackPage = lazy(() => import('@/pages/AuthGoogleCallback'));
 const DashboardPage = lazy(() => import('@/pages/Dashboard'));
 const LearnPage = lazy(() => import('@/pages/Learn'));
 const AlgorithmsPage = lazy(() => import('@/pages/Algorithms'));
@@ -19,8 +17,6 @@ const CurriculumPage = lazy(() => import('@/pages/Curriculum'));
 const CircuitBuilderPage = lazy(() => import('@/pages/CircuitBuilderPage'));
 const TutorPage = lazy(() => import('@/pages/Tutor'));
 const PaperLabPage = lazy(() => import('@/pages/PaperLab'));
-const BillingPage = lazy(() => import('@/pages/Billing'));
-const AdminPage = lazy(() => import('@/pages/AdminPage'));
 
 const LoadingFallback: React.FC = () => (
   <div className="flex min-h-screen items-center justify-center bg-bg-1 text-ink-dim">
@@ -55,10 +51,8 @@ const AppRoutes: React.FC = () => {
         <Route path="/home" element={<HomepagePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
-        <Route path="/auth/google/callback" element={<AuthGoogleCallbackPage />} />
         <Route
           element={
             <ProtectedRoute>
@@ -73,8 +67,6 @@ const AppRoutes: React.FC = () => {
           <Route path="/circuit/:id?" element={<CircuitBuilderPage />} />
           <Route path="/tutor" element={<TutorPage />} />
           <Route path="/papers" element={<PaperLabPage />} />
-          <Route path="/billing" element={<BillingPage />} />
-          <Route path="/admin" element={<AdminPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

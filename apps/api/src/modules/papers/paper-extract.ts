@@ -10,7 +10,7 @@ import {
   type PaperCircuit,
 } from '@qvanta/types';
 import { AppError } from '../../lib/errors';
-import { generateGeminiText, type GeminiPart } from '../../lib/gemini';
+import { generateGeminiText, isGeminiTransportError, type GeminiPart } from '../../lib/gemini';
 import type { PaperSource } from './paper-source';
 
 /** Builder and simulator both cap here, so extracted circuits must fit too. */
@@ -265,13 +265,16 @@ async function extractWithGemini(source: PaperSource): Promise<PaperAnalysis> {
       maxOutputTokens: 4096,
       temperature: 0.2,
       timeoutMs: 120_000,
+      overallTimeoutMs: 150_000,
       responseMimeType: 'application/json',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new AppError(
       'INTERNAL_ERROR',
-      `The paper could not be analysed by Gemini (${detail}). Check that GEMINI_MODEL supports your plan or try another link.`,
+      isGeminiTransportError(error)
+        ? `Paper Lab could not reach the AI provider (${detail}). Check the server's internet connection and try again.`
+        : `The paper could not be analysed by Gemini (${detail}). Check that GEMINI_MODEL supports your plan or try another link.`,
       502
     );
   }

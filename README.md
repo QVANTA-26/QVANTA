@@ -18,17 +18,16 @@
 <img src="https://img.shields.io/badge/PYTHON-3.11+-e11d48?style=flat-square&logo=python&logoColor=white&labelColor=0d1117" alt="Python 3.11+"/>
 <img src="https://img.shields.io/badge/QISKIT-AER-e11d48?style=flat-square&logo=qiskit&logoColor=white&labelColor=0d1117" alt="Qiskit Aer"/>
 <img src="https://img.shields.io/badge/FASTAPI-SIMULATOR-e11d48?style=flat-square&logo=fastapi&logoColor=white&labelColor=0d1117" alt="FastAPI"/>
-<img src="https://img.shields.io/badge/POSTGRES-16-e11d48?style=flat-square&logo=postgresql&logoColor=white&labelColor=0d1117" alt="Postgres 16"/>
 <img src="https://img.shields.io/badge/REDIS-7-e11d48?style=flat-square&logo=redis&logoColor=white&labelColor=0d1117" alt="Redis 7"/>
-<img src="https://img.shields.io/badge/STRIPE-FREE_/_PRO-e11d48?style=flat-square&logo=stripe&logoColor=white&labelColor=0d1117" alt="Stripe"/>
+<img src="https://img.shields.io/badge/LOCAL-FIRST-e11d48?style=flat-square&logo=googlechrome&logoColor=white&labelColor=0d1117" alt="Local first"/>
 
 <br/><br/>
 
-**A production-grade, multi-tenant SaaS platform for interactive quantum computing education.**
+**A local-first platform for interactive quantum computing education — accounts and progress live on the learner's own device.**
 
 <br/>
 
-[**⚡ Quick Start**](#-quick-start) &nbsp;•&nbsp; [**🧬 Features**](#-features) &nbsp;•&nbsp; [**🔀 Workflow**](#-workflow) &nbsp;•&nbsp; [**🎓 Learning Lab**](#-learning-lab) &nbsp;•&nbsp; [**💎 Plans**](#-tiered-plans) &nbsp;•&nbsp; [**🧭 Roadmap**](#-roadmap) &nbsp;•&nbsp; [**🛠️ Deploy**](#%EF%B8%8F-reproducible-checks--deployment)
+[**⚡ Quick Start**](#-quick-start) &nbsp;•&nbsp; [**🧬 Features**](#-features) &nbsp;•&nbsp; [**🔀 Workflow**](#-workflow) &nbsp;•&nbsp; [**🎓 Learning Lab**](#-learning-lab) &nbsp;•&nbsp; [**🧭 Roadmap**](#-roadmap) &nbsp;•&nbsp; [**🛠️ Deploy**](#%EF%B8%8F-reproducible-checks--deployment)
 
 <br/>
 
@@ -37,7 +36,7 @@
     <td align="center"><h2>527</h2><sub>CURRICULUM MODULES</sub></td>
     <td align="center"><h2>39</h2><sub>COURSE PARTS</sub></td>
     <td align="center"><h2>3</h2><sub>SERVICES</sub></td>
-    <td align="center"><h2>65,536</h2><sub>MAX SHOTS (PRO)</sub></td>
+    <td align="center"><h2>65,536</h2><sub>MAX SHOTS</sub></td>
   </tr>
 </table>
 
@@ -69,11 +68,11 @@
     </td>
     <td width="33%" valign="top">
       <h3>🧑‍🏫 3D AI Tutor</h3>
-      A virtual human with lip-sync and optional Claude RAG.
+      A virtual human with lip-sync and optional Gemini or Claude reasoning.
     </td>
     <td width="33%" valign="top">
-      <h3>💳 Stripe Billing</h3>
-      Free and Pro tiers with webhook-driven upgrades and usage caps.
+      <h3>📄 Paper Lab</h3>
+      Reads the circuits out of a research paper or PDF and runs them on the simulator.
     </td>
   </tr>
 </table>
@@ -84,36 +83,33 @@
 
 ### 1 · System Architecture
 
+QVANTA has no server-side database. Accounts, learning progress, tutor threads
+and saved circuits are stored in the learner's browser; the API is stateless
+compute that only bridges the simulator and optional AI providers.
+
 ```mermaid
 flowchart LR
     U(["👤 Learner"]) --> W
 
-    subgraph FE["Frontend"]
-        W["🌐 Web<br/>React + Vite + Tailwind<br/>:5173"]
+    subgraph FE["Frontend · :5173"]
+        W["🌐 Web<br/>React + Vite + Tailwind"]
+        LS[("🗄️ Local storage<br/>accounts · progress · threads")]
+        W <--> LS
     end
 
-    subgraph PLATFORM["Platform API · Express :3001"]
-        A["🟩 API<br/>auth · billing · circuits<br/>tutor dispatch"]
-        G{{"🛡️ usage-guard"}}
+    subgraph PLATFORM["Stateless API · Express :3001"]
+        A["🟩 API<br/>tutor · simulations · papers"]
     end
 
     subgraph SIM["Simulator · FastAPI :8000"]
         S["🐍 Qiskit Aer"]
-    end
-
-    subgraph DATA["Data"]
-        P[("🐘 Postgres 16")]
-        R[("🟥 Redis 7")]
+        R[("🟥 Redis 7 (optional)")]
+        S -.-> R
     end
 
     W -->|"/api proxy"| A
-    A --> G
-    G -->|simulate| S
-    A --> P
-    S --> R
-    A -.->|"optional RAG"| C["🤖 Claude"]
-    A -.->|"checkout + webhook"| X["💳 Stripe"]
-    A -.->|"OAuth"| O["🔑 Google"]
+    A -->|simulate| S
+    A -.->|"optional reasoning"| C["🤖 Gemini / Claude"]
 ```
 
 ### 2 · Simulation Flow
@@ -124,20 +120,14 @@ sequenceDiagram
     actor L as Learner
     participant W as Web (3D builder / Monaco)
     participant A as API :3001
-    participant G as usage-guard
     participant S as Simulator :8000
-    participant R as Redis
 
     L->>W: Build circuit, click Simulate
-    W->>A: POST circuit + shots
-    A->>G: Check tier cap and simulator liveness
-    alt Monthly cap reached
-        G-->>W: 402 Payment Required
-    else Simulator unreachable
-        G-->>W: 503, surfaced cleanly in UI
+    W->>A: POST circuit_repr + shots
+    alt Simulator unreachable
+        A-->>W: 502, surfaced cleanly in the UI
     else Allowed
-        G->>S: Run circuit (Qiskit Aer)
-        S->>R: Cache / queue state
+        A->>S: Run circuit (Qiskit Aer)
         S-->>A: Measurement counts
         A-->>W: Counts, ~50% 00 and ~50% 11 for Bell
         W-->>L: Recharts histogram + Bloch step-through
@@ -148,20 +138,23 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    Q(["💬 Learner question"]) --> T["tutor.service.ts<br/>mode auto-detected at boot"]
-    T --> K{"ANTHROPIC_API_KEY<br/>set?"}
+    Q(["💬 Learner question + recent history"]) --> T["tutor.service.ts<br/>stateless turn"]
+    T --> K{"GEMINI_API_KEY<br/>set?"}
 
-    K -->|Yes| C1["🧠 Claude mode<br/>claude-3-haiku-20240307"]
-    C1 --> C2["System prompt injects:<br/>① RAG snippets from CourseModule.mdxContent<br/>② current circuit JSON AST<br/>③ pre-flight circuit warnings"]
-    C2 --> C3["Up to 8 prior turns threaded"]
+    K -->|Yes| C1["🧠 Gemini flash"]
+    C1 --> C2["System prompt injects:<br/>① local RAG snippets from curriculum.json<br/>② current circuit JSON AST<br/>③ pre-flight circuit warnings"]
+    C2 --> C3["Last 8 turns threaded"]
     C3 --> OUT
 
-    K -->|No| D1["🧩 Demo mode<br/>keyword-coaching engine"]
-    D1 --> D2["RAG via substring keyword scoring<br/>on course modules"]
+    K -->|"No, ANTHROPIC_API_KEY"| D0["🧠 Claude haiku"]
+    D0 --> OUT
+
+    K -->|"No key"| D1["🧩 Demo mode<br/>keyword-coaching engine"]
+    D1 --> D2["RAG via keyword scoring<br/>on checked-in curriculum"]
     D2 --> OUT
 
     OUT["📝 Reply"] --> V["🔊 TTS + 3D lip-sync visemes"]
-    OUT --> H[("💾 Persistent history")]
+    OUT --> H[("💾 Browser thread state")]
 ```
 
 <img src="assets/divider.svg" width="100%" alt=""/>
@@ -171,14 +164,14 @@ flowchart TD
 ```
 .
 ├── apps/
-│   ├── web/          # React + Vite + Tailwind frontend (3D builder, Monaco, tutor)
-│   ├── api/          # Node.js Express platform API (auth, billing, circuits, tutor dispatch)
-│   └── simulator/    # Python FastAPI quantum simulation microservice (Qiskit Aer + Redis)
+│   ├── web/          # React + Vite + Tailwind frontend (3D builder, Monaco, tutor, Paper Lab)
+│   ├── api/          # Stateless Node.js Express API (tutor, simulation bridge, Paper Lab)
+│   └── simulator/    # Python FastAPI quantum simulation microservice (Qiskit Aer + optional Redis)
 ├── packages/
 │   ├── types/        # Shared TypeScript types (Circuit, GateOp, TutorMessage, etc.)
 │   └── ui/           # Shared React component library + Tailwind preset
 └── infra/
-    ├── docker-compose.yml        # Postgres 16 + Redis 7 (pgvector optional)
+    ├── docker-compose.yml        # Redis 7 (simulator queue)
     ├── api/Dockerfile            # API service image
     ├── simulator/Dockerfile      # Simulator microservice image
     ├── web/Dockerfile            # Web frontend image
@@ -189,21 +182,13 @@ flowchart TD
 
 ##  Quick Start
 
-> **10 steps · 5–10 minutes**
+> **9 steps · 5–10 minutes**
 
 ### `01` &nbsp; Prerequisites
 
-Docker + Docker Compose, Node.js 22 (pinned in `.nvmrc`), Python 3.11+, npm.
+Docker + Docker Compose (optional), Node.js 22 (pinned in `.nvmrc`), Python 3.11+, npm.
 
-### `02` &nbsp; Start infrastructure
-
-Postgres + Redis (pgvector is optional):
-
-```bash
-docker compose -f infra/docker-compose.yml up -d
-```
-
-### `03` &nbsp; Install npm dependencies
+### `02` &nbsp; Install npm dependencies
 
 At the monorepo root:
 
@@ -211,9 +196,10 @@ At the monorepo root:
 npm ci
 ```
 
-### `04` &nbsp; Copy and fill the env templates
+### `03` &nbsp; Copy and fill the env templates
 
-Leave third-party keys blank for demo mode.
+Leave third-party keys blank for demo mode — the tutor falls back to a built-in
+teaching engine with no key.
 
 ```bash
 cp apps/api/.env.example apps/api/.env
@@ -221,9 +207,7 @@ cp apps/web/.env.example apps/web/.env
 cp apps/simulator/.env.example apps/simulator/.env
 ```
 
-### `05` &nbsp; Install Python simulator dependencies
-
-*Optional: usage-guard already validates simulator liveness at request time, so skip this for a quick smoke-test.*
+### `04` &nbsp; Install Python simulator dependencies
 
 ```bash
 cd apps/simulator
@@ -231,14 +215,19 @@ python -m venv .venv && source .venv/bin/activate  # Windows: .venv\Scripts\acti
 pip install -r requirements.txt
 ```
 
-### `06` &nbsp; Initialize Prisma schema and run migrations
+If the Python env is not set up, the API still boots; simulator requests return a
+`502` that surfaces cleanly in the UI.
+
+### `05` &nbsp; Start Redis (optional)
+
+Redis is only needed when the simulator queues large jobs. Inline execution works
+without it.
 
 ```bash
-npm --workspace api run prisma:generate
-npm --workspace api run prisma:migrate
+docker compose -f infra/docker-compose.yml up -d
 ```
 
-### `07` &nbsp; Start the FastAPI simulator
+### `06` &nbsp; Start the FastAPI simulator
 
 Terminal 1, or in the background:
 
@@ -247,19 +236,17 @@ Terminal 1, or in the background:
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-If the Python env is not set up, the API still boots; simulator requests return a `503` that surfaces cleanly in the UI.
+### `07` &nbsp; Start the Node platform API
 
-### `08` &nbsp; Start the Node platform API
-
-Terminal 2:
+Terminal 2. The API is stateless — it needs no database and stores no accounts.
 
 ```bash
 npm --workspace api run dev
 ```
 
-Listens on `http://localhost:3001`. Seeds an admin user from `ADMIN_EMAIL` / `ADMIN_PASSWORD_HASH` on first boot.
+Listens on `http://localhost:3001`.
 
-### `09` &nbsp; Start the Vite web frontend
+### `08` &nbsp; Start the Vite web frontend
 
 Terminal 3:
 
@@ -267,9 +254,9 @@ Terminal 3:
 npm --workspace web run dev
 ```
 
-Vite proxies `/api` → `localhost:3001`. Open **http://localhost:5173** 
+Vite proxies `/api` → `localhost:3001`. Open **http://localhost:5173**
 
-### `10` &nbsp; Smoke-test the MVP happy path
+### `09` &nbsp; Smoke-test the MVP happy path
 
 <details open>
 <summary><b> Checklist (click to collapse)</b></summary>
@@ -278,11 +265,11 @@ Vite proxies `/api` → `localhost:3001`. Open **http://localhost:5173**
 
 | Step | What to do | Expect |
 |:---:|---|---|
-| **1** | Register a local email/password user | No Google OAuth needed for dev |
-| **2** | Open the Dashboard | Modules list + usage meter `0/50` (Free tier) |
+| **1** | Register a local email/password user | The account is saved in this browser only |
+| **2** | Open the Dashboard | Modules list + your device-local profile |
 | **3** | **Circuit Builder** → drag `H` onto `q0·t0`, `CNOT(q0→q1)` to `t1`, add `Measure` on both at `t2` → **Simulate** (1024 shots) | Bell histogram: ~50% `00`, ~50% `11` |
-| **4** | **AI Tutor** → ask *"What does H do?"* | Reply includes **"superposition"** → TTS plays → mouth visemes animate closed/A/O → history persists after refresh |
-| **5** | **Billing** page → click Upgrade | Free tier shown; Stripe checkout opens (mocked session in test mode) |
+| **4** | **AI Tutor** → ask *"What does H do?"* | Reply includes **"superposition"** → TTS plays → history persists after refresh |
+| **5** | **Paper Lab** → paste a paper link or upload a PDF → Analyze | Circuits are drawn and can be run on the simulator |
 
 </details>
 
@@ -295,52 +282,39 @@ The authenticated **Learn** workspace lives at `/learn` and is linked from the s
 | | Section | Details |
 |:---:|---|---|
 | 🗺️ | **Roadmap** | Four beginner-friendly chapters with short lesson steps, resumable progress, prediction checkpoints, mastery, XP, and a 3D Bloch-sphere-style state playground. Apply H, measure, reset, and orbit the scene with the pointer. |
-| 🔄 | **Progress sync** | The web client prefers authenticated `/lessons/progress` persistence and falls back to versioned browser storage when the API is unavailable. The API stores last step, checkpoint state, mastery, XP, and attempt history per learner. |
+| 🔄 | **Progress** | Progress, mastery and XP are stored in this browser (versioned local storage), so learning resumes on the same device with no server account. |
 | ✔️ | **Checkpoints** | Source-backed course checkpoints are derived from explicit lesson checkpoint content. Structured quizzes can provide answer keys; checklist content is self-attested rather than scored from invented answers. |
 | 🏆 | **Contests** | Beginner/intermediate challenge briefs with filters and local join/leave state. Use Circuit Builder to create the actual circuit for a challenge. |
-| 💬 | **Discussions** | Searchable topic filters, local upvotes, thread preview, and a local composer for practicing explanations before a backend discussion service is connected. |
+| 💬 | **Discussions** | Searchable topic filters, local upvotes, thread preview, and a local composer for practicing explanations. |
 | 📖 | **Full Curriculum** | The authenticated `/curriculum` explorer renders the attached, source-backed **39-part / 527-module** curriculum with search, part and level filters, progress, sequential navigation, exact section content, module-specific circuits, checkpoints, and a handoff into the virtual tutor. |
 
 The public `/` landing page previews these three entry points and the visual-learning approach. Existing `/home` showcase sections remain available from the landing page.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
-## 💎 Tiered Plans
-
-<div align="center">
-
-| Tier | Sims / month | Max shots | Builder | Tutor | Instructor panels |
-|:---:|:---:|:---:|:---:|:---:|:---:|
-| 🆓 **Free** | 50 | 1,024 | 3D + 2D | Demo mode | — |
-| ⚡ **Pro** | Unlimited | 65,536 | 3D + 2D | Claude RAG | — |
-| 🏫 **Inst.** | Per seat | 65,536 | 3D + 2D | Claude RAG | Classroom dash |
-
-</div>
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
 ## 🤖 AI Tutor: Dual-Path Mode
 
-`tutor.service.ts` in `apps/api` operates in two modes, auto-detected at boot:
+`tutor.service.ts` in `apps/api` is **stateless**. The browser owns the
+conversation thread and sends the last few turns with each request.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧠 Claude mode</h3>
-      <b>Trigger:</b> <code>ANTHROPIC_API_KEY</code> is set<br/><br/>
-      Calls <code>claude-3-haiku-20240307</code> with a system prompt that injects:
+      <h3>🧠 Model mode</h3>
+      <b>Trigger:</b> <code>GEMINI_API_KEY</code> (preferred) or <code>ANTHROPIC_API_KEY</code> is set<br/><br/>
+      Calls Gemini (or Claude) with a system prompt that injects:
       <ol>
-        <li>Course-module/keyword RAG snippets from <code>CourseModule.mdxContent</code></li>
+        <li>Local RAG snippets scored from the checked-in <code>curriculum.json</code></li>
         <li>The current circuit JSON AST</li>
         <li>Pre-flight heuristic circuit warnings: missing Measure gates, self-target CNOT, out-of-range qubit indices</li>
       </ol>
-      Up to 8 prior turns are threaded for context.
+      Up to 8 prior turns are threaded. Each turn has an overall time ceiling, so a slow provider falls back instead of hanging.
     </td>
     <td width="50%" valign="top">
       <h3>🧩 Demo mode</h3>
       <b>Trigger:</b> no key<br/><br/>
       Falls back to an enhanced keyword-coaching engine, so tutor UX works fully locally without secrets.<br/><br/>
-      RAG uses substring keyword scoring on course modules.
+      RAG uses keyword scoring over the same checked-in curriculum — no database required.
     </td>
   </tr>
 </table>
@@ -350,12 +324,12 @@ The public `/` landing page previews these three entry points and the visual-lea
 ## ✅ MVP Checklist
 
 - [x] Monorepo with `apps/{web,api,simulator}`, `packages/{ui,types}`, `infra/`
-- [x] Register / login, Google OAuth routes, JWT refresh, role-based guards
+- [x] Device-local register / login with PBKDF2-hashed passwords
 - [x] 3D drag-drop builder with qubit rails, gate snap, keyboard nav, 2D fallback
 - [x] Monaco ↔ 3D scene sync with parse-error markers
 - [x] Bell circuit simulation with Recharts histogram
-- [x] Tutor with TTS, lip-sync and persistent history
-- [x] Stripe Free/Pro tiers, webhook → tier, usage guard returns `402` at cap
+- [x] Tutor with TTS, lip-sync and browser-owned thread history
+- [x] Paper Lab that extracts circuits from a paper link or PDF
 - [x] Per-qubit Bloch spheres with step-through animation
 - [x] Mobile-responsive sidebar and Lite 2D toggle
 - [x] `types`/`ui` build, `api` typecheck and `web` build all pass
@@ -366,7 +340,7 @@ The public `/` landing page previews these three entry points and the visual-lea
 
 - [ ] 🏫 Instructor classroom dashboard
 - [ ] 🔌 More simulator backends (PennyLane, Cirq)
-- [ ] 🔒 Org-scoped tenant isolation hardening
+- [ ] 📱 Optional cloud sync for device-local accounts
 - [ ] 🧮 Deeper algorithm modules (Grover, QFT, VQE)
 
 <img src="assets/divider.svg" width="100%" alt=""/>
@@ -381,16 +355,15 @@ npm ci
 
 # The offline-friendly repository, typecheck, and production-build checks.
 npm test
-npm run prisma:generate
 npm run typecheck
 npm run build
 
-# The complete repository check target, including Prisma client generation.
+# The complete repository check target.
 make test
 ```
 
 > [!NOTE]
-> `npm test` validates the workspace and lockfile metadata without network access. After dependencies have been installed, Prisma generation, typechecking, and building also run locally without calling application services. `make test` runs the repository verification, Prisma generation, typecheck, and build. The equivalent commands are shown above when GNU Make is not available.
+> `npm test` validates the workspace and lockfile metadata without network access. After dependencies have been installed, typechecking and building also run locally without calling application services. `make test` runs the repository verification, typecheck, and build. The equivalent commands are shown above when GNU Make is not available.
 
 ### 🐳 Production web container
 
@@ -426,6 +399,8 @@ Public legal baseline pages are available at `/terms` and `/privacy`. They are p
 <br/>
 
 <img src="assets/divider.svg" width="60%" alt=""/>
+
+<br/>
 
 <sub>`|ψ⟩ = (|0⟩ + |1⟩) / √2` &nbsp;·&nbsp; **built for curious minds**</sub>
 

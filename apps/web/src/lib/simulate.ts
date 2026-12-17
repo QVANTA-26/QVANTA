@@ -1,4 +1,4 @@
-import type { Circuit } from '@qvanta/types';
+import type { Circuit, GateOp } from '@qvanta/types';
 import { apiClient } from '@/lib/api-client';
 
 export interface SimulationResult {
@@ -10,6 +10,22 @@ export interface SimulationResult {
 
 const POLL_INTERVAL_MS = 300;
 const MAX_POLLS = 40;
+
+/**
+ * Published paper circuits are usually unitary-only, so running them as-is
+ * yields no measurement outcomes. Sampling the whole register when the paper
+ * omitted explicit measurements gives a meaningful histogram.
+ */
+function withRegisterMeasurement(circuit: Circuit): Circuit {
+  if (circuit.operations.some((op) => op.gate === 'Measure')) return circuit;
+  const timestep = Math.max(0, circuit.timesteps - 1);
+  const measures: GateOp[] = Array.from({ length: circuit.qubits }, (_, qubit) => ({
+    gate: 'Measure',
+    qubit,
+    timestep,
+  }));
+  return { ...circuit, operations: [...circuit.operations, ...measures] };
+}
 
 interface SimulationResultPayload {
   counts?: Record<string, number>;
@@ -39,7 +55,7 @@ export async function runCircuitSimulation(
   const safeShots = Math.max(1, Math.floor(shots));
 
   const res = await apiClient.post<JobPayload>('/simulations', {
-    circuit_repr: { kind: 'json_ast', value: JSON.stringify(circuit) },
+    circuit_repr: { kind: 'json_ast', value: JSON.stringify(withRegisterMeasurement(circuit)) },
     backend: 'qiskit_aer',
     shots: safeShots,
   });

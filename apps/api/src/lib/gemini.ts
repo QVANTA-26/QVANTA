@@ -23,9 +23,19 @@ export function geminiModelCandidates(): string[] {
 }
 
 /**
+ * True when the request never produced an HTTP response — DNS failure, refused
+ * or dropped connection, or a timeout. Worth retrying on the next model because
+ * these are usually transient, unlike a real API error.
+ */
+export function isGeminiTransportError(error: unknown): boolean {
+  return axios.isAxiosError(error) && !error.response;
+}
+
+/**
  * Calls the Generative Language REST API for a single turn, retrying the next
  * candidate model whenever Google reports the current one as missing or
- * overloaded. Returns the concatenated text of the first successful response.
+ * overloaded, or the call fails at the transport layer. Returns the
+ * concatenated text of the first successful response.
  */
 export async function generateGeminiText(options: {
   contents: GeminiContent[];
@@ -35,14 +45,32 @@ export async function generateGeminiText(options: {
   timeoutMs: number;
   /** When set, ask Gemini for that MIME type (e.g. application/json). */
   responseMimeType?: string;
+  /**
+   * Optional ceiling across every model attempt. Each attempt is capped at the
+   * smaller of `timeoutMs` and the time left, so a slow provider cannot run
+   * past the caller's own timeout.
+   */
+  overallTimeoutMs?: number;
 }): Promise<string> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) {
     throw new Error('GEMINI_API_KEY is not configured');
   }
 
+  const startedAt = Date.now();
+  const remainingBudget = () =>
+    options.overallTimeoutMs
+      ? options.overallTimeoutMs - (Date.now() - startedAt)
+      : Number.POSITIVE_INFINITY;
+
   let lastError: unknown;
   for (const model of geminiModelCandidates()) {
+    const budget = remainingBudget();
+    if (budget <= 1000) {
+      break;
+    }
+    const attemptTimeout = Math.min(options.timeoutMs, budget);
+
     try {
       const res = await axios.post(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -57,7 +85,7 @@ export async function generateGeminiText(options: {
             ...(options.responseMimeType ? { responseMimeType: options.responseMimeType } : {}),
           },
         },
-        { timeout: options.timeoutMs, headers: { 'Content-Type': 'application/json' } }
+        { timeout: attemptTimeout, headers: { 'Content-Type': 'application/json' } }
       );
 
       const text = res.data?.candidates?.[0]?.content?.parts
@@ -72,8 +100,11 @@ export async function generateGeminiText(options: {
     } catch (error) {
       lastError = error;
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
-      // Retry the next model only on availability errors; surface anything else.
-      if (status !== 404 && status !== 429 && status !== 503) {
+      // Retry the next model on availability errors and transient transport
+      // failures; surface anything else.
+      const retryable =
+        status === 404 || status === 429 || status === 503 || isGeminiTransportError(error);
+      if (!retryable) {
         break;
       }
     }

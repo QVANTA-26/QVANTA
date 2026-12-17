@@ -57,7 +57,6 @@ const CurriculumPage: React.FC = () => {
     updateProgress: updateCurriculumProgress,
     totalXp,
     averageMastery,
-    source: progressSource,
   } = useCurriculumProgress();
   const requestedModuleId = React.useMemo(() => {
     const value = Number(searchParams.get('module'));
@@ -207,7 +206,7 @@ const CurriculumPage: React.FC = () => {
       <details className="rounded-lg border border-bg-800 bg-bg-900/60 px-4 py-3 text-sm text-text-300">
         <summary className="cursor-pointer font-medium text-text-100">Source-backed curriculum</summary>
         <p className="mt-2 leading-6 text-text-400">
-          This page renders the checked-in source directly: <code className="text-xs text-cyan-300">{CURRICULUM.source.filename}</code> · {CURRICULUM.source.title}. The source declares {CURRICULUM.source.claimedCounts.parts} parts and {CURRICULUM.source.claimedCounts.modules} modules. Progress is {progressSource === 'remote' ? 'synced to your account' : 'saved on this device'}.
+          This page renders the checked-in source directly: <code className="text-xs text-cyan-300">{CURRICULUM.source.filename}</code> · {CURRICULUM.source.title}. The source declares {CURRICULUM.source.claimedCounts.parts} parts and {CURRICULUM.source.claimedCounts.modules} modules. Progress is saved on this device.
         </p>
       </details>
 

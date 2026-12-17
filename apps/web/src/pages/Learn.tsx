@@ -128,8 +128,6 @@ const LearnPage: React.FC = () => {
   const {
     catalog,
     modules: learningModules,
-    remoteAvailable,
-    progressSource,
     progressSyncing,
     totalXp,
     averageMastery,
@@ -541,13 +539,7 @@ const LearnPage: React.FC = () => {
           <p className="mt-1 text-sm text-text-400">Start with the picture, then use the builder to make it real.</p>
         </div>
            <span className="text-xs text-text-500">
-             {remoteAvailable
-               ? progressSource === 'remote'
-                  ? `Course library synced · progress API connected${progressSyncing ? ' · saving…' : ''}`
-                 : `Course library synced · progress saved on this device${progressSyncing ? ' · saving…' : ''}`
-               : progressSource === 'remote'
-                  ? `Source curriculum · progress API connected${progressSyncing ? ' · saving…' : ''}`
-                 : `Source curriculum · progress saved on this device${progressSyncing ? ' · saving…' : ''}`}
+             Course curriculum · progress saved on this device{progressSyncing ? ' · saving…' : ''}
            </span>
       </div>
 

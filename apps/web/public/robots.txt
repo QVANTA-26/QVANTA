@@ -12,11 +12,5 @@ Disallow: /curriculum
 Disallow: /circuit
 Disallow: /tutor
 Disallow: /papers
-Disallow: /billing
-Disallow: /admin
-
-# Auth flow endpoints (no crawl value)
-Disallow: /verify-email
-Disallow: /auth/
 
 Sitemap: https://www.qvantaindustry.space/sitemap.xml

@@ -5,7 +5,7 @@ import { usePrefersReducedMotion } from '@/hooks';
 /**
  * QuantumSphereScreen — imperative Three.js scene mounted in React
  * 
- * This component ports the verified reference implementation from qvanta.html:
+ * This component ports the verified reference implementation:
  * - ~2800 particles forming a wavy folded torus
  * - Scroll-driven assembly (0→1 progress, smoothed lerp)
  * - Per-particle staggered delays and wobble

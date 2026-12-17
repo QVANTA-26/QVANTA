@@ -2,9 +2,7 @@ import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@qvanta/ui';
 import { isLocalDevHost } from '@/lib/runtime';
-import { buildAuthPath, isSafeAuthRedirect } from '@/lib/auth-navigation';
-import { getApiUrl } from '@/lib/api-client';
-import { biometricSignInSupported } from '@/lib/webauthn';
+import { buildAuthPath } from '@/lib/auth-navigation';
 
 interface AuthFormProps {
   mode: 'login' | 'register';
@@ -12,8 +10,6 @@ interface AuthFormProps {
   subtitle: string;
   submitLabel: string;
   onSubmit: (values: AuthFormValues) => Promise<void>;
-  onBiometricLogin?: () => Promise<void>;
-  onBiometricRegister?: (email: string) => Promise<void>;
   loading?: boolean;
   error?: string | null;
   /** Rendered under the error banner, e.g. a "resend confirmation link" action. */
@@ -32,8 +28,6 @@ const AuthForm: React.FC<AuthFormProps> = ({
   subtitle,
   submitLabel,
   onSubmit,
-  onBiometricLogin,
-  onBiometricRegister,
   loading,
   error,
   errorAction,
@@ -103,41 +97,6 @@ const AuthForm: React.FC<AuthFormProps> = ({
     await onSubmit(values);
   };
 
-  const biometricsAvailable =
-    React.useMemo(() => biometricSignInSupported(), []) &&
-    (mode === 'login' ? Boolean(onBiometricLogin) : Boolean(onBiometricRegister));
-
-  const handleBiometricLogin = async () => {
-    if (!onBiometricLogin) {
-      return;
-    }
-    setTermsError(null);
-    await onBiometricLogin();
-  };
-
-  const handleBiometricRegister = async () => {
-    if (!onBiometricRegister) {
-      return;
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-      setFieldErrors({ email: 'Enter your email address to create your passkey.' });
-      return;
-    }
-
-    if (!requireTermsAcceptance()) {
-      return;
-    }
-
-    setFieldErrors({});
-    setTermsError(null);
-    await onBiometricRegister(normalizedEmail);
-  };
-
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
-  const googleIsConfigured = Boolean(googleClientId && googleClientId !== 'your-google-client-id');
-  const googleUrl = getApiUrl('/auth/google');
   const authSwitchPath = buildAuthPath(mode === 'login' ? '/register' : '/login', next);
 
   return (
@@ -250,6 +209,15 @@ const AuthForm: React.FC<AuthFormProps> = ({
 
             {errorAction ? <div className="space-y-2">{errorAction}</div> : null}
 
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? 'Please wait...' : submitLabel}
+            </Button>
+
+            <p className="rounded-lg border border-bg-700 bg-bg-800/50 px-3 py-2 text-xs text-text-400">
+              Your account is stored only in this browser. Signing in on another device or clearing
+              browser data means starting fresh.
+            </p>
+
             {localDemoAvailable && (
               <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-text-400">
                 <div className="flex items-center justify-between gap-3">
@@ -266,60 +234,6 @@ const AuthForm: React.FC<AuthFormProps> = ({
                   </button>
                 </div>
               </div>
-            )}
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? 'Please wait...' : submitLabel}
-            </Button>
-
-            {biometricsAvailable && (
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full"
-                onClick={
-                  mode === 'login'
-                    ? () => void handleBiometricLogin()
-                    : () => void handleBiometricRegister()
-                }
-                disabled={loading}
-              >
-                {mode === 'login'
-                  ? 'Sign in with Face ID / fingerprint'
-                  : 'Create account with Face ID / fingerprint'}
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              onClick={() => {
-                if (!googleIsConfigured) {
-                  return;
-                }
-                if (mode === 'register' && !requireTermsAcceptance()) {
-                  return;
-                }
-                try {
-                  if (isSafeAuthRedirect(next)) {
-                    sessionStorage.setItem('qvanta_auth_redirect', next);
-                  } else {
-                    sessionStorage.removeItem('qvanta_auth_redirect');
-                  }
-                } catch {
-                  // Ignore storage restrictions; the callback still completes sign-in.
-                }
-                window.location.href = googleUrl;
-              }}
-              disabled={!googleIsConfigured || loading}
-            >
-              {googleIsConfigured ? 'Continue with Google' : 'Google OAuth not configured'}
-            </Button>
-            {!googleIsConfigured && (
-              <p className="text-center text-xs text-text-400">
-                Set VITE_GOOGLE_CLIENT_ID to enable Google sign-in for localhost.
-              </p>
             )}
           </form>
 

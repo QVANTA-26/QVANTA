@@ -3,7 +3,7 @@ import { Button, Input } from '@qvanta/ui';
 import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCircuitStore } from '@/store/circuit';
-import type { TutorMessage, Conversation, Circuit } from '@qvanta/types';
+import type { TutorMessage, Circuit } from '@qvanta/types';
 import { analyzeOfflineCircuit, buildOfflineCircuitReply } from './circuitTutor';
 import TutorProofPanel from './TutorProofPanel';
 import type { TutorEvidence } from '@qvanta/types';
@@ -381,47 +381,15 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ moduleContext: handedOffModule, a
   const activeThread = threads.find((t) => t.id === activeId);
   const messages: TutorMessage[] = activeThread?.messages ?? [];
 
-  // load conversations on mount; also inject initial module prompt if present
+  // Conversations live entirely in this browser — nothing is loaded from a
+  // server. We only seed the initial module prompt if one was handed off.
   React.useEffect(() => {
     if (bootstrappedRef.current) return;
     bootstrappedRef.current = true;
 
-    let cancelled = false;
-    const load = async () => {
-      try {
-         const res = await apiClient.get<Conversation[] | { data?: Conversation[] }>('/tutor/conversations');
-         if (cancelled || !res.data) return;
-         const conversations = Array.isArray(res.data) ? res.data : res.data.data ?? [];
-         const ts: Thread[] = conversations.map((c) => ({
-          id: c.id,
-          title: c.title,
-          messages: Array.isArray(c.messages) ? c.messages : [],
-        }));
-        setThreads(ts);
-        if (!moduleContext && ts.length > 0 && activeId === NEW_CONV_ID) {
-          setActiveId(ts[0].id);
-        }
-      } catch {
-        // ignore for MVP — fall back to purely client-side thread
-      }
-    };
-    void load();
-
-    // Auto-send initial prompt from Dashboard module (if any)
     const autoPrompt = consumeSessionPrompt();
-    if (autoPrompt) {
-      setTimeout(() => {
-        setInput(autoPrompt);
-        // Focus happens on rerender; explicit send deferred to avoid double-mount effects
-        // in StrictMode — user can just press Enter, or we can send now:
-        queueMicrotask(() => {
-          void (async () => {
-            /* executed below via helper once state committed */
-          })();
-        });
-      }, 250);
-    }
-  }, [activeId]);
+    if (autoPrompt) setTimeout(() => setInput(autoPrompt), 250);
+  }, []);
 
   React.useEffect(() => {
     const el = listRef.current;
@@ -467,25 +435,6 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ moduleContext: handedOffModule, a
     });
   };
 
-  const reconcileThreadId = (fromId: string, toId: string) => {
-    if (!toId || fromId === toId) return;
-
-    setThreads((prev) => {
-      const source = prev.find((thread) => thread.id === fromId);
-      const destination = prev.find((thread) => thread.id === toId);
-      if (!source) return prev;
-
-      const merged: Thread = {
-        id: toId,
-        title: destination?.title ?? source.title,
-        messages: [...(destination?.messages ?? []), ...source.messages],
-      };
-
-      return [merged, ...prev.filter((thread) => thread.id !== fromId && thread.id !== toId)];
-    });
-    setActiveId(toId);
-  };
-
   const sendMessage = async () => {
     const trimmed = input.trim();
     if (!trimmed || sending) return;
@@ -520,13 +469,11 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ moduleContext: handedOffModule, a
     setInput('');
 
     try {
-      const payload: any = {
-        prompt: trimmed,
-        conversationId:
-          workingId === NEW_CONV_ID || workingId.startsWith('c_')
-            ? undefined
-            : workingId,
-      };
+      const history = messages
+        .slice(-8)
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const payload: any = { prompt: trimmed, history };
       if (attachCircuit) payload.circuit = circuitContext;
       if (moduleContext) {
         payload.moduleContext = {
@@ -537,59 +484,46 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ moduleContext: handedOffModule, a
       }
 
       let replyText: string;
-      let serverConversationId: string | undefined;
       let ragContext: string[] | undefined;
       let tutorEvidence: TutorEvidence | undefined;
 
       try {
-        const res = await apiClient.post<{
-           reply: string | TutorMessage;
-           conversationId?: string;
-           ragContext?: string[];
-            tutorEvidence?: TutorEvidence;
-            message?: TutorMessage;
-           conversation?: { id?: string };
-         }>('/tutor/chat', payload, { timeout: 60000 });
-         const reply = res.data?.reply;
-         replyText = typeof reply === 'string'
-           ? reply
-           : reply?.content ??
-             res.data?.message?.content ??
-             makeDemoReply(trimmed, circuitContext, moduleContext);
-         serverConversationId = res.data?.conversationId ?? res.data?.conversation?.id ?? (typeof reply === 'object' ? reply?.conversationId : undefined);
-          ragContext = res.data?.ragContext ?? (typeof reply === 'object' ? reply?.ragContext : undefined);
-          tutorEvidence = res.data?.tutorEvidence ?? (typeof reply === 'object' ? reply?.tutorEvidence : undefined);
-          setLatestEvidence(tutorEvidence ?? null);
-       } catch (serverErr: any) {
-        // Demo-mode fallback — answer offline from knowledge base
-         replyText = makeDemoReply(trimmed, circuitContext, moduleContext);
-         setLatestEvidence({
-           mode: 'offline',
-           latencyMs: 0,
-           sources: moduleContext ? [moduleContext.title] : [],
-           circuitTraceSteps: liveCircuitAnalysis.timeline.filter((line) => line.startsWith('•')).length,
-           warningCount: liveCircuitAnalysis.warnings.length,
-           hasPredictionQuestion: /\?/m.test(replyText),
-           reason: 'API unavailable; offline QVANTA circuit and lesson tutor handled the response locally.',
-         });
-         setError(null); // not an error: demo-mode response
-       }
+        const res = await apiClient.post<{ reply: TutorMessage }>(
+          '/tutor/chat',
+          payload,
+          { timeout: 60000 },
+        );
+        const reply = res.data?.reply;
+        replyText = reply?.content ?? makeDemoReply(trimmed, circuitContext, moduleContext);
+        ragContext = reply?.ragContext;
+        tutorEvidence = reply?.tutorEvidence;
+        setLatestEvidence(tutorEvidence ?? null);
+      } catch {
+        // Offline fallback - answer locally from the built-in knowledge base.
+        replyText = makeDemoReply(trimmed, circuitContext, moduleContext);
+        setLatestEvidence({
+          mode: 'offline',
+          latencyMs: 0,
+          sources: moduleContext ? [moduleContext.title] : [],
+          circuitTraceSteps: liveCircuitAnalysis.timeline.filter((line) => line.startsWith('•')).length,
+          warningCount: liveCircuitAnalysis.warnings.length,
+          hasPredictionQuestion: /\?/m.test(replyText),
+          reason: 'API unavailable; offline QVANTA circuit and lesson tutor handled the response locally.',
+        });
+        setError(null); // not an error: demo-mode response
+      }
 
-       if (serverConversationId && serverConversationId !== workingId) {
-         reconcileThreadId(workingId, serverConversationId);
-       }
-
-       const assistantMsg: TutorMessage = {
+      const assistantMsg: TutorMessage = {
         id: `a_${Date.now()}`,
-        conversationId: serverConversationId ?? workingId,
+        conversationId: workingId,
         role: 'assistant',
         content: replyText,
-         ragContext,
-         circuitContext,
-         tutorEvidence,
-         createdAt: new Date().toISOString(),
+        ragContext,
+        circuitContext,
+        tutorEvidence,
+        createdAt: new Date().toISOString(),
       };
-      appendMessages(serverConversationId ?? workingId, [assistantMsg]);
+      appendMessages(workingId, [assistantMsg]);
       synthesizeIfPossible(replyText, user?.avatarPreset ?? 0);
     } catch (finalErr: any) {
       const msg =

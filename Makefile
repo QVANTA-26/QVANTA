@@ -3,7 +3,6 @@
 # Run the same offline-friendly repository checks used by CI, after npm ci.
 test:
 	npm test
-	npm run prisma:generate
 	npm run typecheck
 	npm run build
 

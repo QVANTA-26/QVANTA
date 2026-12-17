@@ -5,21 +5,23 @@
 The current QVANTA baseline is a browser-based quantum-computing learning product
 with these repository-backed areas:
 
-- a React/Vite web application with public and authenticated routes;
+- a React/Vite web application with public and device-local authenticated routes;
 - a drag-and-drop circuit builder with a code representation and simulation result
   views;
-- a Node/Express API for authentication, users, circuits, lessons, tutor,
-  simulations, billing, admin, and health routes;
+- a stateless Node/Express API for the tutor, simulation bridge, Paper Lab
+  analysis, and health routes;
 - a Python FastAPI/Qiskit simulator for supported circuit representations;
-- lesson/progress, tutor conversation, usage-limit, and subscription flows in the
-  existing application code;
+- device-local accounts, lesson/progress, and tutor-thread state kept in the
+  browser;
 - a source-backed 39-part, 527-module curriculum explorer at `/curriculum`, with
   searchable module content, local progress, sequential navigation, and tutor handoff;
+- a Paper Lab that reads circuits out of a research paper and runs them on the
+  simulator;
 - shared TypeScript types and UI components in `packages/types` and `packages/ui`.
 
 The baseline is intentionally limited to the behavior already represented by the
 source and existing product documentation. Repository foundation work does not add
-new backend endpoints, storage, integrations, or product screens.
+new backend endpoints, storage, or integrations.
 
 ## Non-functional requirements
 
@@ -30,8 +32,9 @@ new backend endpoints, storage, integrations, or product screens.
 | Container integrity | The production web Dockerfile must build from the repository root. | `npm run docker:check` |
 | Offline verification | Repository metadata verification must not need a network connection or application services. | `npm test` |
 | Configuration | Runtime integrations are configured through environment variables and examples, not committed secrets. | `*.env.example`, `docs/security-privacy.md` |
+| Data residency | Accounts, progress, tutor threads, and circuits are stored on the user's device; the API keeps no database. | `apps/web/src/lib/local-auth.ts`, `apps/api/src/main.ts` |
 | Release traceability | Published web images are tied to version tags and the GitHub commit that built them. | `docs/ci-cd.md`, `release.yml` |
-| Scope control | CI/release automation must not silently claim to deploy API, simulator, database, or Redis infrastructure. | Release limitations in `docs/ci-cd.md` |
+| Scope control | CI/release automation must not silently claim to deploy API, simulator, or Redis infrastructure. | Release limitations in `docs/ci-cd.md` |
 | Curriculum integrity | The checked-in curriculum data must verify to 527 sequential modules across 39 parts before merge. | `npm run curriculum:verify`, `npm test` |
 
 No latency, availability, capacity, or retention target is declared here because
@@ -54,7 +57,6 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 # Test/build
 npm test
-npm run prisma:generate
 npm run typecheck
 npm run build
 make test

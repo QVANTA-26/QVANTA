@@ -147,18 +147,7 @@ export const useLearningProgress = (): LearningProgressState => {
 
       try {
         const result = await adapter.submitCheckpoint(submission, optimisticRecord);
-        const persistedRecord = result.source === 'remote'
-          ? createLearningProgressRecord(submission.moduleId, {
-            ...optimisticRecord,
-            ...result.record,
-            checkpoints: {
-              ...optimisticRecord.checkpoints,
-              ...result.record.checkpoints,
-              [submission.stepId]: result.record.checkpoint,
-            },
-            checkpoint: result.record.checkpoint,
-          })
-          : result.record;
+        const persistedRecord = result.record;
         const persistedRecords = { ...optimisticRecords, [submission.moduleId]: persistedRecord };
         commitRecords(persistedRecords);
         setSource(result.source);
@@ -167,9 +156,7 @@ export const useLearningProgress = (): LearningProgressState => {
           ...result,
           record: persistedRecord,
           xpAwarded: result.xpAwarded
-            ?? (result.source === 'remote'
-              ? Math.max(0, persistedRecord.xp - current.xp)
-              : (nextCorrect === true && !wasAlreadyCorrect ? 25 : 0)),
+            ?? (nextCorrect === true && !wasAlreadyCorrect ? 25 : 0),
         };
       } finally {
         setSyncing(false);

@@ -28,7 +28,7 @@ assert(Array.isArray(packageJson.workspaces), 'the workspace root must declare n
 assert(packageJson.workspaces.includes('apps/*'), 'apps/* must remain an npm workspace');
 assert(packageJson.workspaces.includes('packages/*'), 'packages/* must remain an npm workspace');
 
-for (const scriptName of ['test', 'prisma:generate', 'typecheck', 'build', 'docker:check']) {
+for (const scriptName of ['test', 'typecheck', 'build', 'docker:check']) {
   assert(typeof packageJson.scripts?.[scriptName] === 'string', `root script is missing: ${scriptName}`);
 }
 

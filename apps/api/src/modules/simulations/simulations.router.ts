@@ -1,9 +1,7 @@
 import { Router } from 'express';
 import axios from 'axios';
 import { z } from 'zod';
-import { JwtAuthGuard, type AuthRequest } from '../auth/auth.middleware';
 import { AppError } from '../../lib/errors';
-import { enforceSimulationLimits, incrementSimulationUsage } from '../../lib/billing/usage-guard';
 
 export const simulationsRouter = Router();
 
@@ -18,28 +16,17 @@ const simulateSchema = z.object({
   shots: z.number().int().min(1).max(65536).default(1024),
 });
 
-simulationsRouter.use(JwtAuthGuard);
-
 simulationsRouter.post('/', async (req, res, next) => {
   try {
-    const authReq = req as AuthRequest;
-    if (!authReq.user) {
-      throw AppError.unauthorized();
-    }
-
     const parsed = simulateSchema.safeParse(req.body);
     if (!parsed.success) {
       throw AppError.validation('Invalid simulation payload', parsed.error.flatten());
     }
 
-    await enforceSimulationLimits(authReq.user, parsed.data.shots);
-
     const simulatorBaseUrl = process.env.SIMULATOR_URL ?? 'http://localhost:8000';
     const response = await axios.post(`${simulatorBaseUrl}/simulate`, parsed.data, {
       timeout: 30000,
     });
-
-    await incrementSimulationUsage(authReq.user.id);
 
     res.status(200).json(response.data);
   } catch (err) {

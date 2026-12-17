@@ -17,7 +17,6 @@ From the repository root:
 
 ```bash
 npm test
-npm run prisma:generate
 npm run typecheck
 npm run build
 ```
