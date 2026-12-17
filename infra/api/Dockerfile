@@ -5,7 +5,7 @@
 # (the API requires it at runtime) and the API. The API is stateless compute
 # only, so there is no database client or migration step.
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 
 WORKDIR /app
 
@@ -21,7 +21,7 @@ RUN npm --workspace api run build
 # ---------------------------------------------------------------------------
 # runtime: production image with the compiled server only.
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS runtime
+FROM node:25-alpine AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production
