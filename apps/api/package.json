@@ -10,7 +10,7 @@
     "lint": "echo \"No lint configured\" && exit 0"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.124.0",
+    "@anthropic-ai/sdk": "^1.20.0",
     "@qvanta/types": "*",
     "axios": "^1.6.0",
     "cors": "^2.8.5",
