@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useAuthStore } from '@/store/auth';
+import { useAdminStore } from '@/store/admin';
 import { useUIStore } from '@/store/ui';
 import { LogoMark } from '@/components/ui/Logo';
 import UserAvatar, { displayNameOf } from '@/components/ui/UserAvatar';
@@ -231,6 +232,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
+  const isAdmin = useAdminStore((s) => Boolean(s.session));
   const storedCollapsed = useUIStore((s) => s.sidebarCollapsed);
   const setSidebarOpen = useUIStore((s) => s.setSidebarOpen);
 
@@ -244,7 +246,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     onNavigate?.();
   };
 
-  const visibleItems = navItems;
+  // Learner logs are admin-only, so the entry only exists on an admin device.
+  const visibleItems = isAdmin ? navItems : navItems.filter((item) => item.to !== '/insights');
 
   return (
     <nav

@@ -1,7 +1,8 @@
 import React from 'react';
-import { Badge, Button, Card, CardContent } from '@qvanta/ui';
+import { Badge, Button, Card, CardContent, Input } from '@qvanta/ui';
 import UserAvatar, { displayNameOf } from '@/components/ui/UserAvatar';
 import { useAuthStore } from '@/store/auth';
+import { useAdminStore } from '@/store/admin';
 import {
   LEARNER_BAND_LABELS,
   moduleTitleOf,
@@ -16,8 +17,11 @@ import { LEARNER_LOG_LABELS, type LearnerLogEvent } from '@/lib/learner-logs';
 /**
  * Device-local learner logs. Every account created in this browser is listed
  * with its pace, accuracy, learning rate and weak/strong curriculum areas so the
- * platform can see who is moving fast and who needs support — without any server
- * or database, because the data never leaves the device.
+ * platform can see who is moving fast and who needs support.
+ *
+ * Only the admin may open this view: the page asks for the admin credential,
+ * which the API verifies against its own environment before handing back a
+ * short-lived session token.
  */
 
 const BAND_VARIANT: Record<LearnerBand, 'success' | 'warning' | 'error'> = {
@@ -209,11 +213,80 @@ const LearnerDetail: React.FC<{ insight: LearnerInsight; isCurrent: boolean }> =
   </div>
 );
 
+const AdminSignIn: React.FC = () => {
+  const signIn = useAdminStore((state) => state.signIn);
+  const status = useAdminStore((state) => state.status);
+  const error = useAdminStore((state) => state.error);
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const loading = status === 'checking';
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading) return;
+    await signIn(email, password);
+  };
+
+  return (
+    <Card className="mx-auto mt-6 w-full max-w-md">
+      <CardContent className="space-y-5 p-6">
+        <div>
+          <h1 className="text-lg font-semibold text-text-100">Admin sign-in</h1>
+          <p className="mt-1 text-sm text-text-400">
+            Learner logs are visible to the admin only. Sign in with the admin credential
+            configured on the server to open them.
+          </p>
+        </div>
+
+        <form className="space-y-4" onSubmit={handleSubmit} noValidate aria-busy={loading}>
+          <Input
+            id="admin-email"
+            label="Admin email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="admin@qvanta.ai"
+            autoComplete="email"
+            disabled={loading}
+          />
+          <Input
+            id="admin-password"
+            label="Admin password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+            disabled={loading}
+          />
+
+          {error ? (
+            <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              {error}
+            </div>
+          ) : null}
+
+          <Button type="submit" className="w-full" disabled={loading || !email.trim() || !password}>
+            {loading ? 'Checking...' : 'Unlock learner logs'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+};
+
 const InsightsPage: React.FC = () => {
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
+  const adminSession = useAdminStore((state) => state.session);
+  const adminEmail = useAdminStore((state) => state.session?.email ?? null);
+  const signOutAdmin = useAdminStore((state) => state.signOut);
+  const restoreAdmin = useAdminStore((state) => state.restore);
   const [insights, setInsights] = React.useState<LearnerInsight[]>(() => readLearnerInsights());
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    void restoreAdmin();
+  }, [restoreAdmin]);
 
   const refresh = React.useCallback(() => {
     setRefreshing(true);
@@ -228,6 +301,10 @@ const InsightsPage: React.FC = () => {
   const cohort = React.useMemo(() => summarizeCohort(insights), [insights]);
   const selected = insights.find((insight) => insight.user.id === selectedId) ?? insights[0] ?? null;
 
+  if (!adminSession) {
+    return <AdminSignIn />;
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -235,12 +312,17 @@ const InsightsPage: React.FC = () => {
           <h1 className="text-xl font-semibold text-text-100">Learner logs</h1>
           <p className="mt-1 max-w-2xl text-sm text-text-400">
             Every account created in this browser, with its learning rate, pace, accuracy and
-            weak/strong areas. Data is read straight from this device — nothing is uploaded.
+            weak/strong areas. Admin-only, signed in as {adminEmail}.
           </p>
         </div>
-        <Button variant="secondary" onClick={refresh} loading={refreshing}>
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={refresh} loading={refreshing}>
+            Refresh
+          </Button>
+          <Button variant="ghost" onClick={signOutAdmin}>
+            Exit admin
+          </Button>
+        </div>
       </div>
 
       <Card>

@@ -6,6 +6,7 @@ import cors from 'cors';
 import { logger } from './lib/logger';
 import { AppError } from './lib/errors';
 
+import { adminRouter } from './modules/admin/admin.router';
 import { tutorRouter } from './modules/tutor/tutor.router';
 import { healthRouter } from './modules/health/health.router';
 import { simulationsRouter } from './modules/simulations/simulations.router';
@@ -17,6 +18,8 @@ import { papersRouter } from './modules/papers/papers.router';
  * Accounts, learning progress and conversations live entirely in the browser,
  * so this server keeps no database. It exposes just the endpoints the web app
  * needs: the AI tutor, the quantum simulator bridge and Paper Lab analysis.
+ * It also verifies the admin credential for the learner-logs view, but still
+ * stores no learner data itself.
  */
 function createApp(): Express {
   const app = express();
@@ -66,6 +69,7 @@ function createApp(): Express {
   app.use('/tutor', tutorRouter);
   app.use('/simulations', simulationsRouter);
   app.use('/papers', papersRouter);
+  app.use('/admin', adminRouter);
   app.use('/health', healthRouter);
 
   app.use((_req: Request, _res: Response, next: NextFunction) => {

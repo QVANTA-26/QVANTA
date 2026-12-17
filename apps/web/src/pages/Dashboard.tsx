@@ -509,7 +509,7 @@ const DashboardPage: React.FC = () => {
           </Card>
 
           {/* ring + plan */}
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4">
             <Card>
               <CardContent className="flex flex-wrap items-center justify-center gap-6 p-5">
                 <ProgressRing done={completedModules} total={totalModules} />
@@ -527,22 +527,6 @@ const DashboardPage: React.FC = () => {
                     <div className="mt-0.5 text-sm font-semibold text-text-100">{notStartedModules}</div>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="flex h-full flex-col p-5">
-                <div className="text-sm text-text-400">Storage</div>
-                <div className="mt-1 text-2xl font-semibold text-text-100">On this device</div>
-                <p className="mt-4 text-sm leading-relaxed text-text-300">
-                  Your account, learning progress and profile are stored only in this browser.
-                  Nothing is sent to a server, so there is no database and no subscription.
-                </p>
-                <ul className="mt-4 space-y-1.5 text-sm text-text-400">
-                  <li>· Signing in on another device starts fresh.</li>
-                  <li>· Clearing browser data erases this account.</li>
-                  <li>· Simulations and AI answers still work online.</li>
-                </ul>
               </CardContent>
             </Card>
           </div>
